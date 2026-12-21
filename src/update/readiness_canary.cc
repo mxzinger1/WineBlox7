@@ -327,7 +327,7 @@ CanaryResult StartCanary(const CanaryOptions& options) {
     return result;
   }
   const std::filesystem::path isolated = UniqueDirectory(
-      options.cache_root, ".native-update-canary", &result.error);
+      options.cache_root, "native-update-canary", &result.error);
   if (!result.error.empty()) return result;
   for (const std::string_view child :
        {"home", "data", "cache", "state", "config"}) {
