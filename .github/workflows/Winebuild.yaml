@@ -93,7 +93,7 @@ jobs:
 
           Write-Host "Cloning third-party C/C++ libraries..."
           git clone --depth 1 https://boringssl.googlesource.com/boringssl "D:\toolchains\deps\boringssl"
-          git clone --depth 1 --branch curl-8_12_1 https://github.com/curl/curl.git "D:\toolchains\deps\curl"
+          git clone --depth 1 --branch curl-8_23_0 https://github.com/curl/curl.git "D:\toolchains\deps\curl"
           git clone --depth 1 --branch 0.2.5 https://github.com/yaml/libyaml.git "D:\toolchains\deps\libyaml"
           git clone --depth 1 --branch 5.0.3 https://github.com/capstone-engine/capstone.git "D:\toolchains\deps\capstone"
           git clone --depth 1 --branch v2.10.0 https://github.com/JuliaStrings/utf8proc.git "D:\toolchains\deps\utf8proc"
