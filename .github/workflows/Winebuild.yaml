@@ -84,7 +84,7 @@ jobs:
           git clone --depth 1 --branch $aospTag https://android.googlesource.com/platform/external/arm-optimized-routines "D:\toolchains\aosp\arm-optimized-routines"
 
           # --- Third-party Dependencies in D:\toolchains\deps ---
-          Write-Host "Cloning zlib (with minizip ints.h)..."
+          Write-Host "Cloning zlib..."
           git clone --depth 1 --branch develop https://github.com/madler/zlib.git "D:\toolchains\deps\zlib"
 
           Write-Host "Downloading BearSSL 0.6..."
@@ -113,7 +113,17 @@ jobs:
           Set-Location "D:\toolchains"
           Remove-Item -Recurse -Force "D:\toolchains\tmp"
 
+      - name: Cache Compiled Dependencies
+        id: cache-deps
+        uses: actions/cache@v4
+        with:
+          path: |
+            win/out/deps
+            win/out/deps-build
+          key: blox7-compiled-deps-v1
+
       - name: Build Dependencies
+        if: steps.cache-deps.outputs.cache-hit != 'true'
         run: python win/tools/deps.py
 
       - name: Build libc and boot
@@ -122,10 +132,16 @@ jobs:
           python win/tools/build.py boot
 
       - name: Build Bridges and WebView2
+        shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
           python win/tools/build.py bridge-sources
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python win/tools/build.py bridges
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python win/tools/build.py webview
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem "win/out/*.so*"
 
       - name: Build Android Runtime
         run: python win/tools/runtime-build.py
