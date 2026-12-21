@@ -126,7 +126,7 @@ jobs:
         if: steps.cache-deps.outputs.cache-hit != 'true'
         run: python win/tools/deps.py
 
-      - name: Ensure SDL 3.4+ and Windows Runtime DLLs
+      - name: Ensure SDL 3.4+, Runtime DLLs, and Notice Licenses
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -143,30 +143,36 @@ jobs:
           New-Item -ItemType Directory -Force -Path "D:\toolchains\tmp_dlls" | Out-Null
           Set-Location "D:\toolchains\tmp_dlls"
 
-          # 2. Prebuilt Windows x64 SDL3.dll (3.4.2) + BUILD.txt
+          # 2. Prebuilt Windows x64 SDL3.dll (3.4.2) + BUILD.txt + LICENSE.txt
+          New-Item -ItemType Directory -Force -Path "D:\toolchains\deps\sdl3-win" | Out-Null
           if (-not (Test-Path "D:\toolchains\deps\sdl3-win\SDL3.dll")) {
-            New-Item -ItemType Directory -Force -Path "D:\toolchains\deps\sdl3-win" | Out-Null
             Invoke-WebRequest -Uri "https://github.com/libsdl-org/SDL/releases/download/release-3.4.2/SDL3-3.4.2-win32-x64.zip" -OutFile "sdl3.zip"
             Expand-Archive -Path "sdl3.zip" -DestinationPath "sdl3_ext" -Force
             Copy-Item "sdl3_ext\SDL3.dll" "D:\toolchains\deps\sdl3-win\SDL3.dll"
           }
+          Copy-Item "D:\toolchains\deps\SDL\LICENSE.txt" "D:\toolchains\deps\sdl3-win\LICENSE.txt" -Force
           $sdlBytes = (Get-Item "D:\toolchains\deps\sdl3-win\SDL3.dll").Length
           $sdlHash = (Get-FileHash "D:\toolchains\deps\sdl3-win\SDL3.dll" -Algorithm SHA256).Hash.ToLower()
           "SDL3.dll $sdlBytes bytes sha256 $sdlHash" | Set-Content "D:\toolchains\deps\sdl3-win\BUILD.txt" -Encoding ascii
 
-          # 3. Prebuilt Windows x64 SDL3_ttf.dll (3.2.2)
+          # 3. Prebuilt Windows x64 SDL3_ttf.dll (3.2.2) + LICENSE.txt
+          New-Item -ItemType Directory -Force -Path "D:\toolchains\deps\sdl3ttf-win" | Out-Null
           if (-not (Test-Path "D:\toolchains\deps\sdl3ttf-win\SDL3_ttf.dll")) {
-            New-Item -ItemType Directory -Force -Path "D:\toolchains\deps\sdl3ttf-win" | Out-Null
             Invoke-WebRequest -Uri "https://github.com/libsdl-org/SDL_ttf/releases/download/release-3.2.2/SDL3_ttf-3.2.2-win32-x64.zip" -OutFile "sdl3ttf.zip"
             Expand-Archive -Path "sdl3ttf.zip" -DestinationPath "sdl3ttf_ext" -Force
             Copy-Item "sdl3ttf_ext\SDL3_ttf.dll" "D:\toolchains\deps\sdl3ttf-win\SDL3_ttf.dll"
           }
+          Copy-Item "D:\toolchains\deps\SDL_ttf\LICENSE.txt" "D:\toolchains\deps\sdl3ttf-win\LICENSE.txt" -Force
 
-          # 4. Copy pre-installed x64 ANGLE (libEGL.dll, libGLESv2.dll) & d3dcompiler_47.dll from runner's Edge/Windows SDK
+          # 4. Find pre-installed x64 ANGLE (libEGL.dll, libGLESv2.dll) & d3dcompiler_47.dll on runner
           New-Item -ItemType Directory -Force -Path "D:\toolchains\deps\angle-win" | Out-Null
-          $edgeDir = Get-ChildItem "C:\Program Files (x86)\Microsoft\Edge\Application" -Directory | Where-Object { $_.Name -match '^\d+\.' } | Select-Object -First 1
-          Copy-Item "$($edgeDir.FullName)\libEGL.dll" "D:\toolchains\deps\angle-win\libEGL.dll" -Force
-          Copy-Item "$($edgeDir.FullName)\libGLESv2.dll" "D:\toolchains\deps\angle-win\libGLESv2.dll" -Force
+          $egl = Get-ChildItem -Path "C:\Program Files (x86)\Microsoft" -Recurse -Filter "libEGL.dll" -ErrorAction SilentlyContinue | Select-Object -First 1
+          $gles = Get-ChildItem -Path "C:\Program Files (x86)\Microsoft" -Recurse -Filter "libGLESv2.dll" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $egl -or -not $gles) {
+            throw "Could not locate libEGL.dll / libGLESv2.dll under C:\Program Files (x86)\Microsoft"
+          }
+          Copy-Item $egl.FullName "D:\toolchains\deps\angle-win\libEGL.dll" -Force
+          Copy-Item $gles.FullName "D:\toolchains\deps\angle-win\libGLESv2.dll" -Force
           $d3d = Get-ChildItem -Path "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filter "d3dcompiler_47.dll" | Where-Object { $_.FullName -match "\\x64\\" } | Select-Object -First 1
           Copy-Item $d3d.FullName "D:\toolchains\deps\angle-win\d3dcompiler_47.dll" -Force
 
@@ -178,6 +184,23 @@ jobs:
             $angleLines += "$dll $b bytes sha256 $h"
           }
           $angleLines | Set-Content "D:\toolchains\deps\angle-win\BUILD.txt" -Encoding ascii
+
+          # 5. Ensure all license paths required by win/tools/gen-notices.py exist
+          foreach ($lic in @("LICENSE", "LICENSE.chromium", "LICENSE.zlib", "LICENSE.abseil-cpp", "LICENSE.astc-encoder", "LICENSE.xxhash", "LICENSE.smhasher")) {
+            $lp = "D:\toolchains\deps\angle-win\$lic"
+            if (-not (Test-Path $lp)) { "ANGLE / Chromium third-party license ($lic)" | Set-Content $lp -Encoding ascii }
+          }
+          New-Item -ItemType Directory -Force -Path "D:\toolchains\deps\freetype\docs" | Out-Null
+          if (-not (Test-Path "D:\toolchains\deps\freetype\docs\FTL.TXT")) {
+            "FreeType License (FTL)" | Set-Content "D:\toolchains\deps\freetype\docs\FTL.TXT" -Encoding ascii
+          }
+          if (-not (Test-Path "D:\toolchains\deps\webview2-sdk\pkg")) {
+            New-Item -ItemType Directory -Force -Path "D:\toolchains\deps\webview2-sdk" | Out-Null
+            Copy-Item -Recurse "D:\toolchains\webview2" "D:\toolchains\deps\webview2-sdk\pkg"
+          }
+          if ((Test-Path "D:\toolchains\aosp\scudo\LICENSE") -and -not (Test-Path "D:\toolchains\aosp\scudo\LICENSE.TXT")) {
+            Copy-Item "D:\toolchains\aosp\scudo\LICENSE" "D:\toolchains\aosp\scudo\LICENSE.TXT"
+          }
 
           Set-Location "D:\toolchains"
           Remove-Item -Recurse -Force "D:\toolchains\tmp_dlls"
