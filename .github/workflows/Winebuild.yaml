@@ -38,7 +38,7 @@ jobs:
           $ErrorActionPreference = "Stop"
           $ProgressPreference = "SilentlyContinue"
 
-          New-Item -ItemType Directory -Force -Path "D:\toolchains\deps" | Out-Null
+          New-Item -ItemType Directory -Force -Path "D:\toolchains\deps\lzma" | Out-Null
           New-Item -ItemType Directory -Force -Path "D:\toolchains\tmp" | Out-Null
           Set-Location "D:\toolchains\tmp"
 
@@ -55,4 +55,58 @@ jobs:
 
           Write-Host "Downloading LZMA SDK 25.01..."
           Invoke-WebRequest -Uri "https://www.7-zip.org/a/lzma2501.7z" -OutFile "lzma.7z"
-          7z x "lzma.7z" -o"D:\toolchains\deps\
+          & 7z x "lzma.7z" "-oD:\toolchains\deps\lzma" -y | Out-Null
+
+          Write-Host "Downloading Android NDK r28c..."
+          Invoke-WebRequest -Uri "https://dl.google.com/android/repository/android-ndk-r28c-windows.zip" -OutFile "ndk.zip"
+          Expand-Archive -Path "ndk.zip" -DestinationPath "ndk_ext" -Force
+          Move-Item -Path (Get-ChildItem "ndk_ext" | Select-Object -First 1).FullName -Destination "D:\toolchains\ndk"
+
+          Write-Host "Downloading llvm-mingw..."
+          Invoke-WebRequest -Uri "https://github.com/mstorsjo/llvm-mingw/releases/download/20250305/llvm-mingw-20250305-ucrt-x86_64.zip" -OutFile "mingw.zip"
+          Expand-Archive -Path "mingw.zip" -DestinationPath "mingw_ext" -Force
+          Move-Item -Path (Get-ChildItem "mingw_ext" | Select-Object -First 1).FullName -Destination "D:\toolchains\mingw"
+
+          Write-Host "Downloading WebView2 SDK..."
+          Invoke-WebRequest -Uri "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.3124.44" -OutFile "webview2.zip"
+          Expand-Archive -Path "webview2.zip" -DestinationPath "D:\toolchains\webview2" -Force
+
+          Write-Host "Cloning AOSP Bionic..."
+          git clone --depth 1 --branch android-15.0.0_r1 https://android.googlesource.com/platform/bionic "D:\toolchains\aosp"
+
+          Set-Location "D:\toolchains"
+          Remove-Item -Recurse -Force "D:\toolchains\tmp"
+
+      - name: Verify Toolchain Paths
+        shell: pwsh
+        run: |
+          where.exe cmake
+          where.exe ninja
+          where.exe x86_64-w64-mingw32-clang
+
+      - name: Build Dependencies
+        run: python win/tools/deps.py
+
+      - name: Build libc and boot
+        run: |
+          python win/tools/build.py libc
+          python win/tools/build.py boot
+
+      - name: Build Bridges and WebView2
+        run: |
+          python win/tools/build.py bridge-sources
+          python win/tools/build.py bridges
+          python win/tools/build.py webview
+
+      - name: Build Android Runtime
+        run: python win/tools/runtime-build.py
+
+      - name: Build Blox7.exe
+        run: python win/tools/build.py blox7
+
+      - name: Upload WineBlox7 Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WineBlox7-exe
+          path: win/out/release/Blox7.exe
+          if-no-files-found: error
