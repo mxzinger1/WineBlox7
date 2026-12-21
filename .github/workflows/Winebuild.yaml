@@ -75,7 +75,7 @@ jobs:
 
           # --- AOSP Bionic & Submodules ---
           Write-Host "Cloning AOSP sources..."
-          $aospTag = "android-15.0.0_r1"
+          $aospTag = "android-16.0.0_r1"
           git clone --depth 1 --branch $aospTag https://android.googlesource.com/platform/bionic "D:\toolchains\aosp\bionic"
           git clone --depth 1 --branch $aospTag https://android.googlesource.com/platform/system/core "D:\toolchains\aosp\core"
           git clone --depth 1 --branch $aospTag https://android.googlesource.com/platform/external/gwp_asan "D:\toolchains\aosp\gwp_asan"
@@ -130,6 +130,13 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
+          # Ensure Android 16's private/icu4x.h exists in cached Bionic headers
+          $icu4x = "D:\toolchains\aosp\bionic\libc\private\icu4x.h"
+          if (-not (Test-Path $icu4x)) {
+            $b64 = (Invoke-RestMethod -Uri "https://android.googlesource.com/platform/bionic/+/refs/tags/android-16.0.0_r1/libc/private/icu4x.h?format=TEXT")
+            [System.IO.File]::WriteAllBytes($icu4x, [System.Convert]::FromBase64String($b64))
+          }
+
           python win/tools/build.py libc
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python win/tools/build.py boot
