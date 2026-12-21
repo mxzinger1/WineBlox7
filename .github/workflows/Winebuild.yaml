@@ -162,19 +162,14 @@ jobs:
             Copy-Item "sdl3ttf_ext\SDL3_ttf.dll" "D:\toolchains\deps\sdl3ttf-win\SDL3_ttf.dll"
           }
 
-          # 4. Prebuilt Windows x64 ANGLE (libEGL.dll, libGLESv2.dll, d3dcompiler_47.dll) + BUILD.txt
-          if (-not (Test-Path "D:\toolchains\deps\angle-win\libGLESv2.dll")) {
-            New-Item -ItemType Directory -Force -Path "D:\toolchains\deps\angle-win" | Out-Null
-            # Grab prebuilt Windows x64 ANGLE from WebView2/Edge or NuGet ANGLE package
-            Invoke-WebRequest -Uri "https://www.nuget.org/api/v2/package/ANGLE.WindowsStore.x64/2.1.13" -OutFile "angle.zip"
-            Expand-Archive -Path "angle.zip" -DestinationPath "angle_ext" -Force
-            $egl = Get-ChildItem -Path "angle_ext" -Recurse -Filter "libEGL.dll" | Select-Object -First 1
-            $gles = Get-ChildItem -Path "angle_ext" -Recurse -Filter "libGLESv2.dll" | Select-Object -First 1
-            Copy-Item $egl.FullName "D:\toolchains\deps\angle-win\libEGL.dll"
-            Copy-Item $gles.FullName "D:\toolchains\deps\angle-win\libGLESv2.dll"
-            $d3d = Get-ChildItem -Path "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filter "d3dcompiler_47.dll" | Where-Object { $_.FullName -match "\\x64\\" } | Select-Object -First 1
-            Copy-Item $d3d.FullName "D:\toolchains\deps\angle-win\d3dcompiler_47.dll"
-          }
+          # 4. Copy pre-installed x64 ANGLE (libEGL.dll, libGLESv2.dll) & d3dcompiler_47.dll from runner's Edge/Windows SDK
+          New-Item -ItemType Directory -Force -Path "D:\toolchains\deps\angle-win" | Out-Null
+          $edgeDir = Get-ChildItem "C:\Program Files (x86)\Microsoft\Edge\Application" -Directory | Where-Object { $_.Name -match '^\d+\.' } | Select-Object -First 1
+          Copy-Item "$($edgeDir.FullName)\libEGL.dll" "D:\toolchains\deps\angle-win\libEGL.dll" -Force
+          Copy-Item "$($edgeDir.FullName)\libGLESv2.dll" "D:\toolchains\deps\angle-win\libGLESv2.dll" -Force
+          $d3d = Get-ChildItem -Path "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filter "d3dcompiler_47.dll" | Where-Object { $_.FullName -match "\\x64\\" } | Select-Object -First 1
+          Copy-Item $d3d.FullName "D:\toolchains\deps\angle-win\d3dcompiler_47.dll" -Force
+
           $angleLines = @()
           foreach ($dll in @("libEGL.dll", "libGLESv2.dll", "d3dcompiler_47.dll")) {
             $p = "D:\toolchains\deps\angle-win\$dll"
