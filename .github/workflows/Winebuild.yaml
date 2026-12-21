@@ -9,39 +9,73 @@ jobs:
   build-blox7:
     runs-on: windows-latest
     env:
-      BLOX7_NDK: D:\toolchains\ndk
-      BLOX7_MINGW: D:\toolchains\mingw
-      BLOX7_AOSP: D:\toolchains\aosp
-      BLOX7_DEPS_SRC: D:\toolchains\deps
-      BLOX7_WEBVIEW2_SDK: D:\toolchains\webview2
+      BLOX7_NDK: D:/toolchains/ndk
+      BLOX7_MINGW: D:/toolchains/mingw
+      BLOX7_AOSP: D:/toolchains/aosp
+      BLOX7_DEPS_SRC: D:/toolchains/deps
+      BLOX7_WEBVIEW2_SDK: D:/toolchains/webview2/build/native
+      BLOX7_NINJA: C:/ProgramData/chocolatey/bin/ninja.exe
+      BLOX7_NASM: C:/Program Files/NASM/nasm.exe
+      BLOX7_MESON: meson
 
     steps:
       - name: Checkout WineBlox7
         uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
 
-      - name: Install CMake and Ninja
+      - name: Install Build Tools (CMake, Ninja, NASM, Meson)
         shell: pwsh
         run: |
-          choco install cmake ninja -y
+          choco install cmake ninja nasm -y
+          pip install meson
           "C:\Program Files\CMake\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           "C:\ProgramData\chocolatey\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          "C:\Program Files\NASM" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           "D:\toolchains\mingw\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
-      - name: Download and Extract Toolchains
+      - name: Download and Extract Toolchains and Dependencies
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
           $ProgressPreference = "SilentlyContinue"
 
           New-Item -ItemType Directory -Force -Path "D:\toolchains\deps\lzma" | Out-Null
+          New-Item -ItemType Directory -Force -Path "D:\toolchains\aosp" | Out-Null
           New-Item -ItemType Directory -Force -Path "D:\toolchains\tmp" | Out-Null
           Set-Location "D:\toolchains\tmp"
 
+          # --- Toolchains ---
+          Write-Host "Downloading Android NDK r28c..."
+          Invoke-WebRequest -Uri "https://dl.google.com/android/repository/android-ndk-r28c-windows.zip" -OutFile "ndk.zip"
+          Expand-Archive -Path "ndk.zip" -DestinationPath "ndk_ext" -Force
+          Move-Item -Path (Get-ChildItem "ndk_ext" | Select-Object -First 1).FullName -Destination "D:\toolchains\ndk"
+
+          Write-Host "Downloading llvm-mingw..."
+          Invoke-WebRequest -Uri "https://github.com/mstorsjo/llvm-mingw/releases/download/20250305/llvm-mingw-20250305-ucrt-x86_64.zip" -OutFile "mingw.zip"
+          Expand-Archive -Path "mingw.zip" -DestinationPath "mingw_ext" -Force
+          Move-Item -Path (Get-ChildItem "mingw_ext" | Select-Object -First 1).FullName -Destination "D:\toolchains\mingw"
+
+          Write-Host "Downloading WebView2 SDK..."
+          Invoke-WebRequest -Uri "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.3124.44" -OutFile "webview2.zip"
+          Expand-Archive -Path "webview2.zip" -DestinationPath "D:\toolchains\webview2" -Force
+
+          # --- AOSP Bionic & Submodules ---
+          Write-Host "Cloning AOSP sources..."
+          $aospTag = "android-15.0.0_r1"
+          git clone --depth 1 --branch $aospTag https://android.googlesource.com/platform/bionic "D:\toolchains\aosp\bionic"
+          git clone --depth 1 --branch $aospTag https://android.googlesource.com/platform/system/core "D:\toolchains\aosp\core"
+          git clone --depth 1 --branch $aospTag https://android.googlesource.com/platform/external/gwp_asan "D:\toolchains\aosp\gwp_asan"
+          git clone --depth 1 --branch $aospTag https://android.googlesource.com/platform/external/scudo "D:\toolchains\aosp\scudo"
+          git clone --depth 1 --branch $aospTag https://android.googlesource.com/platform/external/llvm-libc "D:\toolchains\aosp\llvm-libc"
+          git clone --depth 1 --branch $aospTag https://android.googlesource.com/platform/external/arm-optimized-routines "D:\toolchains\aosp\arm-optimized-routines"
+
+          # --- Third-party Dependencies in D:\toolchains\deps ---
           Write-Host "Downloading zlib..."
           Invoke-WebRequest -Uri "https://github.com/madler/zlib/releases/download/v1.3.1/zlib131.zip" -OutFile "zlib.zip"
           Expand-Archive -Path "zlib.zip" -DestinationPath "zlib_ext" -Force
@@ -57,32 +91,21 @@ jobs:
           Invoke-WebRequest -Uri "https://www.7-zip.org/a/lzma2501.7z" -OutFile "lzma.7z"
           & 7z x "lzma.7z" "-oD:\toolchains\deps\lzma" -y | Out-Null
 
-          Write-Host "Downloading Android NDK r28c..."
-          Invoke-WebRequest -Uri "https://dl.google.com/android/repository/android-ndk-r28c-windows.zip" -OutFile "ndk.zip"
-          Expand-Archive -Path "ndk.zip" -DestinationPath "ndk_ext" -Force
-          Move-Item -Path (Get-ChildItem "ndk_ext" | Select-Object -First 1).FullName -Destination "D:\toolchains\ndk"
-
-          Write-Host "Downloading llvm-mingw..."
-          Invoke-WebRequest -Uri "https://github.com/mstorsjo/llvm-mingw/releases/download/20250305/llvm-mingw-20250305-ucrt-x86_64.zip" -OutFile "mingw.zip"
-          Expand-Archive -Path "mingw.zip" -DestinationPath "mingw_ext" -Force
-          Move-Item -Path (Get-ChildItem "mingw_ext" | Select-Object -First 1).FullName -Destination "D:\toolchains\mingw"
-
-          Write-Host "Downloading WebView2 SDK..."
-          Invoke-WebRequest -Uri "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.3124.44" -OutFile "webview2.zip"
-          Expand-Archive -Path "webview2.zip" -DestinationPath "D:\toolchains\webview2" -Force
-
-          Write-Host "Cloning AOSP Bionic..."
-          git clone --depth 1 --branch android-15.0.0_r1 https://android.googlesource.com/platform/bionic "D:\toolchains\aosp"
+          Write-Host "Cloning third-party C/C++ libraries..."
+          git clone --depth 1 https://boringssl.googlesource.com/boringssl "D:\toolchains\deps\boringssl"
+          git clone --depth 1 --branch curl-8_12_1 https://github.com/curl/curl.git "D:\toolchains\deps\curl"
+          git clone --depth 1 --branch 0.2.5 https://github.com/yaml/libyaml.git "D:\toolchains\deps\libyaml"
+          git clone --depth 1 --branch 5.0.3 https://github.com/capstone-engine/capstone.git "D:\toolchains\deps\capstone"
+          git clone --depth 1 --branch v2.10.0 https://github.com/JuliaStrings/utf8proc.git "D:\toolchains\deps\utf8proc"
+          git clone --depth 1 --branch v3.11.3 https://github.com/nlohmann/json.git "D:\toolchains\deps\json"
+          git clone --depth 1 --branch v1.6.47 https://github.com/pnggroup/libpng.git "D:\toolchains\deps\libpng"
+          git clone --depth 1 --branch v2.6.0 https://github.com/cisco/openh264.git "D:\toolchains\deps\openh264"
+          git clone --depth 1 --branch n7.1.1 https://github.com/FFmpeg/FFmpeg.git "D:\toolchains\deps\ffmpeg"
+          git clone --depth 1 --branch release-3.2.8 https://github.com/libsdl-org/SDL.git "D:\toolchains\deps\SDL"
+          git clone --depth 1 --branch release-3.2.2 https://github.com/libsdl-org/SDL_ttf.git "D:\toolchains\deps\SDL_ttf"
 
           Set-Location "D:\toolchains"
           Remove-Item -Recurse -Force "D:\toolchains\tmp"
-
-      - name: Verify Toolchain Paths
-        shell: pwsh
-        run: |
-          where.exe cmake
-          where.exe ninja
-          where.exe x86_64-w64-mingw32-clang
 
       - name: Build Dependencies
         run: python win/tools/deps.py
