@@ -24,16 +24,15 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install CMake & Ninja and Configure PATH
+      - name: Install CMake and Ninja
         shell: pwsh
         run: |
           choco install cmake ninja -y
-          # Put Chocolatey (standalone cmake + ninja) and llvm-mingw FIRST on PATH so VS CMake isn't used
           "C:\Program Files\CMake\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           "C:\ProgramData\chocolatey\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           "D:\toolchains\mingw\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
-      - name: Download & Extract Toolchains and Dependencies
+      - name: Download and Extract Toolchains
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -41,84 +40,19 @@ jobs:
 
           New-Item -ItemType Directory -Force -Path "D:\toolchains\deps" | Out-Null
           New-Item -ItemType Directory -Force -Path "D:\toolchains\tmp" | Out-Null
-          cd D:\toolchains\tmp
+          Set-Location "D:\toolchains\tmp"
 
-          # 1. zlib 1.3.1 -> D:\toolchains\deps\zlib
           Write-Host "Downloading zlib..."
           Invoke-WebRequest -Uri "https://github.com/madler/zlib/releases/download/v1.3.1/zlib131.zip" -OutFile "zlib.zip"
           Expand-Archive -Path "zlib.zip" -DestinationPath "zlib_ext" -Force
           Move-Item -Path (Get-ChildItem "zlib_ext" | Select-Object -First 1).FullName -Destination "D:\toolchains\deps\zlib"
 
-          # 2. BearSSL 0.6 -> D:\toolchains\deps\bearssl
           Write-Host "Downloading BearSSL 0.6..."
           Invoke-WebRequest -Uri "https://bearssl.org/bearssl-0.6.tar.gz" -OutFile "bearssl.tar.gz"
           New-Item -ItemType Directory -Force -Path "bearssl_ext" | Out-Null
           tar -xzf "bearssl.tar.gz" -C "bearssl_ext"
           Move-Item -Path (Get-ChildItem "bearssl_ext" | Select-Object -First 1).FullName -Destination "D:\toolchains\deps\bearssl"
 
-          # 3. LZMA SDK 25.01 -> D:\toolchains\deps\lzma
           Write-Host "Downloading LZMA SDK 25.01..."
           Invoke-WebRequest -Uri "https://www.7-zip.org/a/lzma2501.7z" -OutFile "lzma.7z"
-          7z x "lzma.7z" -o"D:\toolchains\deps\lzma" -y | Out-Null
-
-          # 4. Android NDK r28c -> D:\toolchains\ndk
-          Write-Host "Downloading Android NDK r28c..."
-          Invoke-WebRequest -Uri "https://dl.google.com/android/repository/android-ndk-r28c-windows.zip" -OutFile "ndk.zip"
-          Expand-Archive -Path "ndk.zip" -DestinationPath "ndk_ext" -Force
-          Move-Item -Path (Get-ChildItem "ndk_ext" | Select-Object -First 1).FullName -Destination "D:\toolchains\ndk"
-
-          # 5. llvm-mingw (UCRT x86_64) -> D:\toolchains\mingw
-          Write-Host "Downloading llvm-mingw..."
-          Invoke-WebRequest -Uri "https://github.com/mstorsjo/llvm-mingw/releases/download/20250305/llvm-mingw-20250305-ucrt-x86_64.zip" -OutFile "mingw.zip"
-          Expand-Archive -Path "mingw.zip" -DestinationPath "mingw_ext" -Force
-          Move-Item -Path (Get-ChildItem "mingw_ext" | Select-Object -First 1).FullName -Destination "D:\toolchains\mingw"
-
-          # 6. WebView2 SDK (NuGet package) -> D:\toolchains\webview2
-          Write-Host "Downloading WebView2 SDK..."
-          Invoke-WebRequest -Uri "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.3124.44" -OutFile "webview2.zip"
-          Expand-Archive -Path "webview2.zip" -DestinationPath "D:\toolchains\webview2" -Force
-
-          # 7. AOSP Bionic sources -> D:\toolchains\aosp
-          Write-Host "Cloning AOSP Bionic..."
-          git clone --depth 1 --branch android-15.0.0_r1 https://android.googlesource.com/platform/bionic "D:\toolchains\aosp"
-
-          cd D:\toolchains
-          Remove-Item -Recurse -Force "D:\toolchains\tmp"
-
-      - name: Verify Toolchain Paths
-        shell: pwsh
-        run: |
-          where.exe cmake
-          where.exe ninja
-          where.exe x86_64-w64-mingw32-clang
-
-      - name: Build Dependencies (deps.py)
-        run: |
-          python win/tools/deps.py
-
-      - name: Build libc & boot
-        run: |
-          python win/tools/build.py libc
-          python win/tools/build.py boot
-
-      - name: Build Bridges & WebView2
-        run: |
-          python win/tools/build.py bridge-sources
-          python win/tools/build.py bridges
-          python win/tools/build.py webview
-
-      - name: Build Android Runtime
-        run: |
-          python win/tools/runtime-build.py
-
-      - name: Build Blox7.exe
-        run: |
-          python win/tools/build.py blox7
-
-      - name: Upload WineBlox7 Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: WineBlox7-exe
-          path: win/out/release/Blox7.exe
-          if-no-files-found: error
-.
+          7z x "lzma.7z" -o"D:\toolchains\deps\
