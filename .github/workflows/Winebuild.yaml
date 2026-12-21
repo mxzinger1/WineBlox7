@@ -24,9 +24,14 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install CMake & Ninja
+      - name: Install CMake & Ninja and Configure PATH
+        shell: pwsh
         run: |
           choco install cmake ninja -y
+          # Put Chocolatey (standalone cmake + ninja) and llvm-mingw FIRST on PATH so VS CMake isn't used
+          "C:\Program Files\CMake\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          "C:\ProgramData\chocolatey\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          "D:\toolchains\mingw\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
       - name: Download & Extract Toolchains and Dependencies
         shell: pwsh
@@ -80,6 +85,13 @@ jobs:
           cd D:\toolchains
           Remove-Item -Recurse -Force "D:\toolchains\tmp"
 
+      - name: Verify Toolchain Paths
+        shell: pwsh
+        run: |
+          where.exe cmake
+          where.exe ninja
+          where.exe x86_64-w64-mingw32-clang
+
       - name: Build Dependencies (deps.py)
         run: |
           python win/tools/deps.py
@@ -109,3 +121,4 @@ jobs:
           name: WineBlox7-exe
           path: win/out/release/Blox7.exe
           if-no-files-found: error
+.
