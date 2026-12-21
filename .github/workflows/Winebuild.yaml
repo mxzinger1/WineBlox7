@@ -127,14 +127,24 @@ jobs:
         run: python win/tools/deps.py
 
       - name: Build libc and boot
+        shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
           python win/tools/build.py libc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python win/tools/build.py boot
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build Bridges and WebView2
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
+          # Link bridges against our custom win/out/libc.so so __w32_fatal and __w32_attach_thread resolve
+          $bp = Get-Content "win/tools/build.py" -Raw
+          $bp = $bp.Replace("'-lc++_static',", "os.path.join(OUT, 'libc.so'), '-lc++_static',")
+          $bp = $bp.Replace("'-lSDL3']", "os.path.join(OUT, 'libc.so'), '-lSDL3']")
+          Set-Content "win/tools/build.py" -Value $bp -NoNewline
+
           python win/tools/build.py bridge-sources
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python win/tools/build.py bridges
