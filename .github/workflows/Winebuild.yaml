@@ -1,0 +1,60 @@
+name: Build WineBlox7
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-blox7:
+    runs-on: windows-latest
+    env:
+      BLOX7_NDK: D:\toolchains\ndk
+      BLOX7_MINGW: D:\toolchains\mingw
+      BLOX7_AOSP: D:\toolchains\aosp
+      BLOX7_DEPS_SRC: D:\toolchains\deps
+      BLOX7_WEBVIEW2_SDK: D:\toolchains\webview2
+
+    steps:
+      - name: Checkout WineBlox7
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install CMake & Ninja
+        run: |
+          choco install cmake ninja -y
+
+      - name: Download & Prepare Toolchains / Dependencies
+        run: |
+          mkdir D:\toolchains
+          python win/tools/deps.py
+
+      - name: Build libc & boot
+        run: |
+          python win/tools/build.py libc
+          python win/tools/build.py boot
+
+      - name: Build Bridges & WebView2
+        run: |
+          python win/tools/build.py bridge-sources
+          python win/tools/build.py bridges
+          python win/tools/build.py webview
+
+      - name: Build Android Runtime
+        run: |
+          python win/tools/runtime-build.py
+
+      - name: Build Blox7.exe
+        run: |
+          python win/tools/build.py blox7
+
+      - name: Upload WineBlox7 Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WineBlox7-exe
+          path: win/out/release/Blox7.exe
+          if-no-files-found: error
