@@ -107,7 +107,7 @@ jobs:
           git clone --depth 1 --branch v1.6.47 https://github.com/pnggroup/libpng.git "D:\toolchains\deps\libpng"
           git clone --depth 1 --branch v2.6.0 https://github.com/cisco/openh264.git "D:\toolchains\deps\openh264"
           git clone --depth 1 --branch n7.1.1 https://github.com/FFmpeg/FFmpeg.git "D:\toolchains\deps\ffmpeg"
-          git clone --depth 1 --branch release-3.2.8 https://github.com/libsdl-org/SDL.git "D:\toolchains\deps\SDL"
+          git clone --depth 1 --branch release-3.4.2 https://github.com/libsdl-org/SDL.git "D:\toolchains\deps\SDL"
           git clone --depth 1 --branch release-3.2.2 https://github.com/libsdl-org/SDL_ttf.git "D:\toolchains\deps\SDL_ttf"
 
           Set-Location "D:\toolchains"
@@ -125,6 +125,67 @@ jobs:
       - name: Build Dependencies
         if: steps.cache-deps.outputs.cache-hit != 'true'
         run: python win/tools/deps.py
+
+      - name: Ensure SDL 3.4+ and Windows Runtime DLLs
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ProgressPreference = "SilentlyContinue"
+
+          # 1. Upgrade cached SDL source to 3.4.2 if still on 3.2
+          $hdr = "D:\toolchains\deps\SDL\include\SDL3\SDL_version.h"
+          if (-not (Select-String -Path $hdr -Pattern "SDL_MINOR_VERSION\s+[4-9]" -Quiet)) {
+            Write-Host "Upgrading cached SDL to release-3.4.2..."
+            Remove-Item -Recurse -Force "D:\toolchains\deps\SDL"
+            git clone --depth 1 --branch release-3.4.2 https://github.com/libsdl-org/SDL.git "D:\toolchains\deps\SDL"
+          }
+
+          New-Item -ItemType Directory -Force -Path "D:\toolchains\tmp_dlls" | Out-Null
+          Set-Location "D:\toolchains\tmp_dlls"
+
+          # 2. Prebuilt Windows x64 SDL3.dll (3.4.2) + BUILD.txt
+          if (-not (Test-Path "D:\toolchains\deps\sdl3-win\SDL3.dll")) {
+            New-Item -ItemType Directory -Force -Path "D:\toolchains\deps\sdl3-win" | Out-Null
+            Invoke-WebRequest -Uri "https://github.com/libsdl-org/SDL/releases/download/release-3.4.2/SDL3-3.4.2-win32-x64.zip" -OutFile "sdl3.zip"
+            Expand-Archive -Path "sdl3.zip" -DestinationPath "sdl3_ext" -Force
+            Copy-Item "sdl3_ext\SDL3.dll" "D:\toolchains\deps\sdl3-win\SDL3.dll"
+          }
+          $sdlBytes = (Get-Item "D:\toolchains\deps\sdl3-win\SDL3.dll").Length
+          $sdlHash = (Get-FileHash "D:\toolchains\deps\sdl3-win\SDL3.dll" -Algorithm SHA256).Hash.ToLower()
+          "SDL3.dll $sdlBytes bytes sha256 $sdlHash" | Set-Content "D:\toolchains\deps\sdl3-win\BUILD.txt" -Encoding ascii
+
+          # 3. Prebuilt Windows x64 SDL3_ttf.dll (3.2.2)
+          if (-not (Test-Path "D:\toolchains\deps\sdl3ttf-win\SDL3_ttf.dll")) {
+            New-Item -ItemType Directory -Force -Path "D:\toolchains\deps\sdl3ttf-win" | Out-Null
+            Invoke-WebRequest -Uri "https://github.com/libsdl-org/SDL_ttf/releases/download/release-3.2.2/SDL3_ttf-3.2.2-win32-x64.zip" -OutFile "sdl3ttf.zip"
+            Expand-Archive -Path "sdl3ttf.zip" -DestinationPath "sdl3ttf_ext" -Force
+            Copy-Item "sdl3ttf_ext\SDL3_ttf.dll" "D:\toolchains\deps\sdl3ttf-win\SDL3_ttf.dll"
+          }
+
+          # 4. Prebuilt Windows x64 ANGLE (libEGL.dll, libGLESv2.dll, d3dcompiler_47.dll) + BUILD.txt
+          if (-not (Test-Path "D:\toolchains\deps\angle-win\libGLESv2.dll")) {
+            New-Item -ItemType Directory -Force -Path "D:\toolchains\deps\angle-win" | Out-Null
+            # Grab prebuilt Windows x64 ANGLE from WebView2/Edge or NuGet ANGLE package
+            Invoke-WebRequest -Uri "https://www.nuget.org/api/v2/package/ANGLE.WindowsStore.x64/2.1.13" -OutFile "angle.zip"
+            Expand-Archive -Path "angle.zip" -DestinationPath "angle_ext" -Force
+            $egl = Get-ChildItem -Path "angle_ext" -Recurse -Filter "libEGL.dll" | Select-Object -First 1
+            $gles = Get-ChildItem -Path "angle_ext" -Recurse -Filter "libGLESv2.dll" | Select-Object -First 1
+            Copy-Item $egl.FullName "D:\toolchains\deps\angle-win\libEGL.dll"
+            Copy-Item $gles.FullName "D:\toolchains\deps\angle-win\libGLESv2.dll"
+            $d3d = Get-ChildItem -Path "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filter "d3dcompiler_47.dll" | Where-Object { $_.FullName -match "\\x64\\" } | Select-Object -First 1
+            Copy-Item $d3d.FullName "D:\toolchains\deps\angle-win\d3dcompiler_47.dll"
+          }
+          $angleLines = @()
+          foreach ($dll in @("libEGL.dll", "libGLESv2.dll", "d3dcompiler_47.dll")) {
+            $p = "D:\toolchains\deps\angle-win\$dll"
+            $b = (Get-Item $p).Length
+            $h = (Get-FileHash $p -Algorithm SHA256).Hash.ToLower()
+            $angleLines += "$dll $b bytes sha256 $h"
+          }
+          $angleLines | Set-Content "D:\toolchains\deps\angle-win\BUILD.txt" -Encoding ascii
+
+          Set-Location "D:\toolchains"
+          Remove-Item -Recurse -Force "D:\toolchains\tmp_dlls"
 
       - name: Build libc and boot
         shell: pwsh
