@@ -1,5 +1,10 @@
 # PATCH IS SUCCESS, ROBLOX ON WINE AND WINLATOR
 
+
+Discord: mxzinger__
+Winlator Ludashi server https://discord.gg/wDkTKQSQH7
+Winlator Hub server https://discord.gg/winlator-hub-1338055416533487636
+ 
 <p>
   <img src="win/studio7/studio7.png" width="72" align="right" alt="Studio7 logo">
   <img src="win/blox7/blox7.png" width="72" align="right" alt="Blox7 logo">
