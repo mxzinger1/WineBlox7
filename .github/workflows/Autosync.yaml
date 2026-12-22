@@ -41,8 +41,8 @@ jobs:
 
           if git merge --no-edit "upstream/$BRANCH"; then
             git push origin "$BRANCH"
-            gh workflow run winebuild.yaml --ref "$BRANCH"
-            echo "Synced upstream changes and triggered winebuild.yaml."
+            gh workflow run Winebuild.yaml --repo "${{ github.repository }}" --ref "$BRANCH"
+            echo "Synced upstream changes and triggered Winebuild.yaml."
           else
             git merge --abort
             echo "::error::Merge conflict with your custom patches. Resolve manually."
