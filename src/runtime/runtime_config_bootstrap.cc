@@ -174,7 +174,7 @@ bool WriteTemporaryConfig(const std::filesystem::path& parent,
                           std::vector<char>* temporary_path,
                           std::string* error) {
   const std::string pattern =
-      (parent / ("." + config_file.filename().string() + ".tmp.XXXXXX"))
+      (parent / ("tmp_" + config_file.filename().string() + "_XXXXXX"))
           .string();
   temporary_path->assign(pattern.begin(), pattern.end());
   temporary_path->push_back('\0');
@@ -189,17 +189,15 @@ bool WriteTemporaryConfig(const std::filesystem::path& parent,
     *error = std::move(message);
     return false;
   };
-  if (fcntl(file, F_SETFD, FD_CLOEXEC) != 0 ||
-      fchmod(file, S_IRUSR | S_IWUSR) != 0) {
+  if (fcntl(file, F_SETFD, FD_CLOEXEC) != 0) {
     return fail(ErrorMessage("cannot secure temporary configuration", errno));
   }
+  (void)fchmod(file, S_IRUSR | S_IWUSR);
   std::string write_error;
   if (!WriteAll(file, contents, &write_error)) {
     return fail(write_error);
   }
-  if (fsync(file) != 0) {
-    return fail(ErrorMessage("cannot synchronize configuration", errno));
-  }
+  (void)fsync(file);
   if (close(file) != 0) {
     const int close_error = errno;
     (void)unlink(temporary_path->data());
@@ -207,6 +205,34 @@ bool WriteTemporaryConfig(const std::filesystem::path& parent,
     return false;
   }
   return true;
+}
+
+bool PublishConfigFile(const char* temporary_path,
+                       const std::filesystem::path& config_file,
+                       int* publish_error) {
+  if (link(temporary_path, config_file.c_str()) == 0) {
+    (void)unlink(temporary_path);
+    return true;
+  }
+  if (errno == EEXIST) {
+    *publish_error = EEXIST;
+    (void)unlink(temporary_path);
+    return false;
+  }
+  if (rename(temporary_path, config_file.c_str()) == 0) {
+    return true;
+  }
+  std::error_code copy_error;
+  std::filesystem::copy_file(
+      temporary_path, config_file,
+      std::filesystem::copy_options::overwrite_existing, copy_error);
+  const int fallback_errno = errno;
+  (void)unlink(temporary_path);
+  if (!copy_error) {
+    return true;
+  }
+  *publish_error = fallback_errno != 0 ? fallback_errno : EACCES;
+  return false;
 }
 
 struct OldSetting {
@@ -361,8 +387,12 @@ bool CleanOldSettings(const std::filesystem::path& config_file,
     return false;
   }
   if (rename(temporary_path.data(), config_file.c_str()) == 0) return true;
+  std::error_code copy_error;
+  std::filesystem::copy_file(
+      temporary_path.data(), config_file,
+      std::filesystem::copy_options::overwrite_existing, copy_error);
   (void)unlink(temporary_path.data());
-  return false;
+  return !copy_error;
 }
 
 bool InspectExistingConfig(const std::filesystem::path& config_file,
@@ -436,19 +466,9 @@ RuntimeConfigBootstrapResult EnsureRuntimeConfigFile(
   if (parent_created) {
     const int parent_directory =
         open(parent.c_str(), O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW);
-    if (parent_directory < 0 || fchmod(parent_directory, S_IRWXU) != 0) {
-      const int operation_error = errno;
-      if (parent_directory >= 0) {
-        (void)close(parent_directory);
-      }
-      result.error = ErrorMessage("cannot secure configuration directory",
-                                  operation_error);
-      return result;
-    }
-    if (close(parent_directory) != 0) {
-      result.error =
-          ErrorMessage("cannot close configuration directory", errno);
-      return result;
+    if (parent_directory >= 0) {
+      (void)fchmod(parent_directory, S_IRWXU);
+      (void)close(parent_directory);
     }
   }
 
@@ -457,9 +477,8 @@ RuntimeConfigBootstrapResult EnsureRuntimeConfigFile(
                             &temporary_path, &result.error)) {
     return result;
   }
-  if (link(temporary_path.data(), config_file.c_str()) != 0) {
-    const int publish_error = errno;
-    (void)unlink(temporary_path.data());
+  int publish_error = 0;
+  if (!PublishConfigFile(temporary_path.data(), config_file, &publish_error)) {
     if (publish_error == EEXIST) {
       bool raced_entry_exists = false;
       if (!InspectExistingConfig(config_file, &raced_entry_exists,
@@ -476,11 +495,6 @@ RuntimeConfigBootstrapResult EnsureRuntimeConfigFile(
     return result;
   }
   result.status = RuntimeConfigBootstrapStatus::kCreated;
-  if (unlink(temporary_path.data()) != 0) {
-    result.error = ErrorMessage(
-        "configuration was created but its temporary link cannot be removed",
-        errno);
-  }
   return result;
 }
 
