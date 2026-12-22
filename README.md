@@ -1,14 +1,20 @@
-# PATCH IS SUCCESS, ROBLOX ON WINE AND WINLATOR
+Patch is working.
 
+Get in contact:
 
 Discord: mxzinger__
+
+Some community servers:
+
 Winlator Ludashi server https://discord.gg/wDkTKQSQH7
+
 Winlator Hub server https://discord.gg/winlator-hub-1338055416533487636
  
 <p>
   <img src="win/studio7/studio7.png" width="72" align="right" alt="Studio7 logo">
   <img src="win/blox7/blox7.png" width="72" align="right" alt="Blox7 logo">
 </p>
+
 
 # Blox7 and Studio7
 
@@ -35,7 +41,7 @@ too.
 
 ## Download
 
-Both are on the [latest release](https://github.com/Zephkek/Blox7/releases/latest) page, one exe each. You only need
+Both are on the [latest release](https://github.com/mxzinger1/WineBlox7/releases/latest) page, one exe each. You only need
 to download them once, they update themselves.
 
 Run `Blox7.exe` and press Play. The first start downloads Roblox (about 160 MB), then you sign in inside the Roblox
@@ -67,7 +73,7 @@ or if you want to try test builds before they're released.
   <img src="docs/ui-mods.png" width="32%" alt="Blox7's Mods settings">
   <img src="docs/ui-device.png" width="32%" alt="Blox7's Device settings">
 </p>
-
+0
 ## Building
 
 The build runs on Windows. Blox7 needs Python 3, CMake, Ninja, the Android NDK r28c, llvm-mingw, the WebView2 SDK
