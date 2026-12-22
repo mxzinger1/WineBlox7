@@ -2730,40 +2730,25 @@ std::wstring OwnRuntimeFolder() {
   return folder;
 }
 
-// the last webview2 for win7 is 109, a newer fixed-version runtime in <prefix>\webview2 wins when there
 std::wstring FindRuntimeFolder() {
-  if (const wchar_t* chosen = _wgetenv(L"BLOX7_WEBVIEW2_RUNTIME"); chosen != nullptr && *chosen != 0) {
-    return wcscmp(chosen, L"installed") == 0 ? std::wstring() : std::wstring(chosen);
-  }
   wchar_t path[MAX_PATH];
-  if (GetModuleFileNameW(nullptr, path, MAX_PATH) == 0) return OwnRuntimeFolder();
-  std::wstring prefix = path;
-  for (int i = 0; i < 3; i++) {
-    const std::size_t slash = prefix.find_last_of(L'\\');
-    if (slash == std::wstring::npos) return OwnRuntimeFolder();
-    prefix.resize(slash);
+  if (GetModuleFileNameW(nullptr, path, MAX_PATH) > 0) {
+    std::wstring dir = path;
+    for (int i = 0; i < 6; i++) {
+      const std::size_t slash = dir.find_last_of(L'\\');
+      if (slash == std::wstring::npos) break;
+      dir.resize(slash);
+      const std::wstring candidate = dir + L"\\webview2_runtime";
+      if (GetFileAttributesW((candidate + L"\\msedgewebview2.exe").c_str()) != INVALID_FILE_ATTRIBUTES) {
+        return candidate;
+      }
+    }
   }
-  static constexpr std::wstring_view kStem = L"Microsoft.WebView2.FixedVersionRuntime.";
-  std::wstring best;
-  unsigned best_version[4] = {};
-  WIN32_FIND_DATAW found;
-  HANDLE search = FindFirstFileW((prefix + L"\\webview2\\" + std::wstring(kStem) + L"*").c_str(), &found);
-  if (search == INVALID_HANDLE_VALUE) return OwnRuntimeFolder();
-  do {
-    if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0) continue;
-    const std::wstring folder = prefix + L"\\webview2\\" + found.cFileName;
-    if (!wv2_folder_usable(folder.c_str())) continue;
-    unsigned version[4] = {};
-    if (swscanf(found.cFileName + kStem.size(), L"%u.%u.%u.%u", &version[0], &version[1], &version[2], &version[3]) != 4) {
-      continue;
-    }
-    if (best.empty() || std::lexicographical_compare(best_version, best_version + 4, version, version + 4)) {
-      best = folder;
-      std::copy(version, version + 4, best_version);
-    }
-  } while (FindNextFileW(search, &found));
-  FindClose(search);
-  return best.empty() ? OwnRuntimeFolder() : best;
+  const std::wstring local_blox7 = L"C:\\users\\xuser\\AppData\\Local\\blox7\\webview2_runtime";
+  if (GetFileAttributesW((local_blox7 + L"\\msedgewebview2.exe").c_str()) != INVALID_FILE_ATTRIBUTES) {
+    return local_blox7;
+  }
+  return OwnRuntimeFolder();
 }
 
 void LoadVistaShims() {
