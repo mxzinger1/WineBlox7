@@ -3,9 +3,6 @@ name: Build WineBlox7
 on:
   workflow_dispatch:
 
-permissions:
-  contents: write
-
 jobs:
   build-blox7:
     runs-on: windows-latest
@@ -343,13 +340,9 @@ jobs:
           Move-Item -Path $msedge.Directory.FullName -Destination $destWv2
           Remove-Item -Recurse -Force $extractTmp
 
-          # Package Blox7.exe + webview2_runtime\ into WineBlox7.zip
-          Compress-Archive -Path "win/out/release/*" -DestinationPath "win/out/WineBlox7.zip" -Force
-
-      - name: Upload WineBlox7 Bundle to Release Tag
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          $ErrorActionPreference = "Stop"
-          gh release upload Release "win/out/WineBlox7.zip" --repo "${{ github.repository }}" --clobber
+      - name: Upload WineBlox7 Bundle Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WineBlox7-bundle
+          path: win/out/release/
+          if-no-files-found: error
