@@ -1,0 +1,62 @@
+name: Build and Publish to Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  trigger-and-publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Trigger Winebuild.yaml and wait for completion
+        id: build
+        run: |
+          BRANCH="${{ github.ref_name }}"
+          BEFORE_ID=$(gh run list --repo "${{ github.repository }}" --workflow Winebuild.yaml --branch "$BRANCH" --limit 1 --json databaseId --jq '.[0].databaseId // 0')
+
+          gh workflow run Winebuild.yaml --repo "${{ github.repository }}" --ref "$BRANCH"
+          echo "Triggered Winebuild.yaml on $BRANCH, waiting for run ID..."
+
+          RUN_ID=""
+          for i in $(seq 1 30); do
+            sleep 5
+            LATEST_ID=$(gh run list --repo "${{ github.repository }}" --workflow Winebuild.yaml --branch "$BRANCH" --limit 1 --json databaseId --jq '.[0].databaseId // 0')
+            if [ "$LATEST_ID" != "0" ] && [ "$LATEST_ID" != "$BEFORE_ID" ]; then
+              RUN_ID="$LATEST_ID"
+              break
+            fi
+          done
+
+          if [ -z "$RUN_ID" ]; then
+            echo "::error::Could not detect newly started Winebuild.yaml run."
+            exit 1
+          fi
+
+          echo "Watching Winebuild.yaml run #$RUN_ID..."
+          gh run watch "$RUN_ID" --repo "${{ github.repository }}" --exit-status
+          echo "run_id=$RUN_ID" >> "$GITHUB_OUTPUT"
+
+      - name: Download WineBlox7-bundle artifact as ZIP (without extracting)
+        run: |
+          mkdir -p bundle_out
+          # Query the GitHub Actions API directly for the artifact's raw archive_download_url
+          # so it downloads as an intact .zip file instead of auto-extracting via gh run download
+          ARTIFACT_ID=$(gh api "repos/${{ github.repository }}/actions/runs/${{ steps.build.outputs.run_id }}/artifacts" \
+            --jq '.artifacts[] | select(.name == "WineBlox7-bundle") | .id')
+
+          if [ -z "$ARTIFACT_ID" ]; then
+            echo "::error::WineBlox7-bundle artifact not found on run #${{ steps.build.outputs.run_id }}."
+            exit 1
+          fi
+
+          gh api "repos/${{ github.repository }}/actions/artifacts/${ARTIFACT_ID}/zip" > bundle_out/WineBlox7.zip
+          ls -lh bundle_out/WineBlox7.zip
+
+      - name: Upload WineBlox7.zip to Release tag
+        run: |
+          gh release upload Release "bundle_out/WineBlox7.zip" --repo "${{ github.repository }}" --clobber
