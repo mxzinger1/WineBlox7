@@ -340,6 +340,27 @@ jobs:
           Move-Item -Path $msedge.Directory.FullName -Destination $destWv2
           Remove-Item -Recurse -Force $extractTmp
 
+      - name: Create readme.txt in bundle
+        shell: pwsh
+        run: |
+          $readmeContent = @"
+          WineBlox7 Installation Instructions
+          ====================================
+
+          1. Extract this ZIP archive.
+          2. Move the extracted "webview2_runtime" folder (along with Blox7.exe) into:
+             C:\users\xuser\AppData\Local\blox7
+
+          Your folder structure should look like this:
+            C:\users\xuser\AppData\Local\blox7\
+            ├── Blox7.exe
+            └── webview2_runtime\
+                └── msedgewebview2.exe
+
+          3. Run Blox7.exe.
+          "@
+          Set-Content -Path "win/out/release/readme.txt" -Value $readmeContent -Encoding utf8
+
       - name: Upload WineBlox7 Bundle Artifact
         uses: actions/upload-artifact@v4
         with:
