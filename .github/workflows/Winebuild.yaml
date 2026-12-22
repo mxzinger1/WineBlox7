@@ -3,6 +3,9 @@ name: Build WineBlox7
 on:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-blox7:
     runs-on: windows-latest
@@ -293,9 +296,17 @@ jobs:
           "@
           Set-Content -Path "win/out/release/readme.txt" -Value $readmeContent -Encoding utf8
 
-      - name: Upload WineBlox7 Bundle Artifact
-        uses: actions/upload-artifact@v4
+      - name: Archive Release Bundle
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          & 7z a -tzip "win/out/WineBlox7-test-build-1.zip" "win/out/release/*" -y | Out-Null
+
+      - name: Publish Pre-Release
+        uses: softprops/action-gh-release@v2
         with:
-          name: WineBlox7-bundle
-          path: win/out/release/
-          if-no-files-found: error
+          tag_name: test-build-1
+          name: test build-1
+          body: ""
+          prerelease: true
+          files: win/out/WineBlox7-test-build-1.zip
