@@ -1,4 +1,4 @@
-# PATCH STIL IN W.I.P 
+# PATCH IS SUCCESS, ROBLOX ON WINE AND WINLATOR
 
 <p>
   <img src="win/studio7/studio7.png" width="72" align="right" alt="Studio7 logo">
