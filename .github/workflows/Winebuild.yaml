@@ -3,6 +3,9 @@ name: Build WineBlox7
 on:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-blox7:
     runs-on: windows-latest
@@ -244,9 +247,10 @@ jobs:
       - name: Build Blox7.exe
         run: python win/tools/build.py blox7
 
-      - name: Upload WineBlox7 Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: WineBlox7-exe
-          path: win/out/release/Blox7.exe
-          if-no-files-found: error
+      - name: Upload Blox7.exe to Release Tag
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          gh release upload Release "win/out/release/Blox7.exe" --repo "${{ github.repository }}" --clobber
