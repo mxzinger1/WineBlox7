@@ -1,4 +1,5 @@
 # Patch is working
+if file is outdated, it will be updated eventually manually by me, its not automated. i manually check for updates in the original repo.
 
 Get in contact:
 
