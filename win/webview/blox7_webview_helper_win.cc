@@ -3118,6 +3118,10 @@ int wmain(int argc, wchar_t** argv) {
     g_app.browser_arguments += g_app.browser_arguments.empty() ? L"--disable-gpu" : L" --disable-gpu";
   }
   g_app.runtime_folder = FindRuntimeFolder();
+  {
+    const wchar_t* wine_flags = L"--no-sandbox --disable-gpu --disable-gpu-compositing --disable-dev-shm-usage";
+    g_app.browser_arguments += g_app.browser_arguments.empty() ? wine_flags : (std::wstring(L" ") + wine_flags);
+  }
   LoadVistaShims();
   if (!g_app.runtime_folder.empty() && DisplayAdapterIsVmware()) {
     g_app.browser_arguments += g_app.browser_arguments.empty() ? L"--ignore-gpu-blocklist" : L" --ignore-gpu-blocklist";
