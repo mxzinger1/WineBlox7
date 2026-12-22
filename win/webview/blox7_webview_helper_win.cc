@@ -2243,6 +2243,10 @@ bool RuntimeSetting() {
 }
 
 bool RuntimeInstalled() {
+  if (!g_app.runtime_folder.empty() &&
+      GetFileAttributesW((g_app.runtime_folder + L"\\msedgewebview2.exe").c_str()) != INVALID_FILE_ATTRIBUTES) {
+    return true;
+  }
   if (!g_app.runtime_folder.empty()) return wv2_folder_usable(g_app.runtime_folder.c_str()) != 0;
   if (wv2_vista()) return false;
   if (g_browser_version == nullptr) return true;
