@@ -138,6 +138,8 @@ std::wstring save_settings(const Paths& paths, const Settings& settings);
 bool pick_fullscreen(const Paths& paths, bool on);
 bool vulkan_installed();
 bool modded_driver(const std::wstring& gpu);
+bool lanczos_too_slow(const std::wstring& gpu, const std::vector<std::wstring>& adapters);
+bool lanczos_too_slow(const std::wstring& gpu);
 bool uses_vulkan(const std::wstring& backend);
 bool vulkan_held_back(const Settings& settings);
 void apply_launch_settings(const Paths& paths, bool vulkan_driver = vulkan_installed());
@@ -158,7 +160,7 @@ std::wstring refresh_shader(const Paths& paths, const std::wstring& source, bool
 std::wstring import_fast_flags(const std::wstring& file, std::vector<FastFlag>* flags, const Settings& pending, bool* failed);
 std::vector<PresetChoice> preset_choices();
 std::wstring preset_label(const std::wstring& id);
-std::vector<AdvancedControl> advanced_controls();
+std::vector<AdvancedControl> advanced_controls(const Settings& s);
 std::wstring advanced_default(const Settings& settings, const std::string& control);
 int effective_resolution(const Settings& settings);
 bool quality_locked(const Settings& settings);

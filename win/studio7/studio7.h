@@ -120,6 +120,7 @@ typedef BOOL (*HttpSink)(void *context, const BYTE *data, DWORD size);
 typedef struct {
     int status;
     ULONG64 length, received;
+    BOOL dropped;
     char error[300];
 } HttpResult;
 
@@ -129,6 +130,22 @@ typedef struct {
     WCHAR base[MAX_PATH], versions[MAX_PATH], downloads[MAX_PATH], layer[MAX_PATH], state[MAX_PATH], log[MAX_PATH];
     BOOL custom;
 } Paths;
+
+typedef struct {
+    ULONG64 total, free, commit_left, commit_limit;
+} MemorySample;
+
+typedef struct {
+    ULONG64 low;
+    int tight_samples;
+    BOOL warned;
+    DWORD warned_at, calm_since;
+} MemoryWatch;
+
+void memory_watch_init(MemoryWatch *w, ULONG64 total);
+BOOL memory_watch_step(MemoryWatch *w, const MemorySample *m, DWORD now);
+BOOL watch_spawn(void);
+int watch_run(const Paths *paths);
 
 typedef struct {
     char version[96], name[64];

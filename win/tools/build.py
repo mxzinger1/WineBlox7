@@ -548,7 +548,8 @@ def build_blox7():
 
 WIN7 = ['-Wl,--major-subsystem-version,6', '-Wl,--minor-subsystem-version,1', '-Wl,--major-os-version,6',
         '-Wl,--minor-os-version,1']
-S7_LAYER = (('s7kernel', ('kernel', 'sync', 'time', 'file', 'version', 'crt'), ('kernel32', 'bcrypt', 'ntdll'), 'DllMain'),
+S7_LAYER = (('s7kernel', ('kernel', 'sync', 'time', 'file', 'version', 'compose', 'crt'),
+             ('kernel32', 'bcrypt', 'ntdll'), 'DllMain'),
             ('s7user', ('user',), ('user32', 'gdi32', 'kernel32'), ''),
             ('s7ws2', ('net', 'crt'), ('ws2_32', 'kernel32'), ''),
             ('s7mf', ('media',), ('mfplat', 'kernel32'), ''),
@@ -556,7 +557,8 @@ S7_LAYER = (('s7kernel', ('kernel', 'sync', 'time', 'file', 'version', 'crt'), (
             ('s7bcp', ('rng',), ('bcrypt',), ''),
             ('s7rt', ('winrt', 'crt'), ('ole32', 'kernel32'), ''),
             ('s7adv', ('adv',), ('kernel32',), ''))
-S7_VISTA_LAYER = (('s7kernel', ('kernel', 'sync', 'time', 'file', 'version', 'crt', 'vista'), ('kernel32', 'bcrypt', 'ntdll'),
+S7_VISTA_LAYER = (('s7kernel', ('kernel', 'sync', 'time', 'file', 'version', 'compose', 'crt', 'vista'),
+                   ('kernel32', 'bcrypt', 'ntdll'),
                    'DllMain'),
                   ('s7user', ('user', 'touch'), ('user32', 'gdi32', 'kernel32'), ''),
                   ('s7ws2', ('net', 'crt'), ('ws2_32', 'kernel32'), ''),
@@ -605,11 +607,15 @@ Studio7.exe contains the software below, each under its own license.
 """
 
 
+S7_LAYER_FLAGS = ['-O2', '-Wall', '-Wextra', '-Werror', '-ffreestanding', '-fno-builtin', '-fno-stack-protector',
+                  '-fasynchronous-unwind-tables']
+
+
 def build_studio7_layer(out):
     src = os.path.join(WIN, 'studio7', 'layer')
     os.makedirs(out, exist_ok=True)
     cc = f'{MINGW}/bin/clang.exe'
-    flags = ['-O2', '-Wall', '-Wextra', '-Werror', '-ffreestanding', '-fno-builtin', '-fno-stack-protector']
+    flags = S7_LAYER_FLAGS
     names = sorted({name for _, parts, _, _ in S7_LAYER for name in parts})
     objs = dict(zip(names, compile_all([(norm(os.path.join(src, name + '.c')), obj_path(name, 's7layer'), flags)
                                         for name in names], cc)))
@@ -626,7 +632,7 @@ def build_studio7_vista_layer(out):
     src = os.path.join(WIN, 'studio7', 'layer')
     os.makedirs(out, exist_ok=True)
     cc = f'{MINGW}/bin/clang.exe'
-    flags = ['-O2', '-Wall', '-Wextra', '-Werror', '-ffreestanding', '-fno-builtin', '-fno-stack-protector', '-DS7_VISTA']
+    flags = S7_LAYER_FLAGS + ['-DS7_VISTA']
     names = sorted({name for _, parts, _, _ in S7_VISTA_LAYER for name in parts})
     objs = dict(zip(names, compile_all([(norm(os.path.join(src, name + '.c')), obj_path(name, 's7layer-vista'), flags)
                                         for name in names], cc)))
@@ -671,7 +677,7 @@ def build_studio7():
 
     includes = [f'-I{deps}/bearssl/inc', f'-I{deps}/zlib']
     flags = ['-O2', '-Wall', '-Wextra', '-ffunction-sections', '-fdata-sections'] + includes
-    engine = ('bind', 'embed', 'install', 'links', 'luau', 'mods', 'pe', 'setup', 'stub', 'zip', 's7tool')
+    engine = ('bind', 'embed', 'install', 'links', 'luau', 'mods', 'pe', 'setup', 'stub', 'watch', 'zip', 's7tool')
     jobs = update_jobs(deps) + webview2_jobs(deps)
     jobs += [(f'{deps}/zlib/{name}.c', obj_path(f'{deps}/zlib/{name}.c', 's7deps'), ['-O2', '-w', '-ffunction-sections', '-fdata-sections'] + includes)
              for name in ('adler32', 'crc32', 'inffast', 'inflate', 'inftrees', 'zutil')]
@@ -684,7 +690,7 @@ def build_studio7():
     shared = os.path.join(gen, 'shared.rsp')
     with open(shared, 'w', encoding='utf-8') as f:
         f.write('\n'.join(f'"{o}"' for o in objs[:-len(window_parts) - 1]))
-    libs = ['-lws2_32', '-lcrypt32', '-ladvapi32', '-lshell32', '-lversion', '-static', '-Wl,--gc-sections'] + VISTA
+    libs = ['-lws2_32', '-lcrypt32', '-ladvapi32', '-lshell32', '-lversion', '-lpsapi', '-static', '-Wl,--gc-sections'] + VISTA
     release = os.path.join(OUT, 'release')
     os.makedirs(release, exist_ok=True)
     exe = os.path.join(release, 'Studio7.exe')
@@ -707,6 +713,22 @@ def build_studio7():
     linked = [dll for dll in dlls if os.path.basename(dll) != 's7nomf.dll']
     subprocess.check_call([cc, '-O2', '-Wall', '-Wextra', '-mconsole', os.path.join(WIN, 'test', 's7layer.c'), '-o',
                            os.path.join(test, 's7layer.exe')] + linked + ['-lgdi32', '-lole32', '-static'] + WIN7)
+    subprocess.check_call([cc, '-O2', '-Wall', '-Wextra', '-mconsole', os.path.join(WIN, 'test', 's7compose.c'), '-o',
+                           os.path.join(test, 's7compose.exe'), '-ld3d11', '-ldxgi', '-ldxguid', '-lgdi32',
+                           '-static'] + WIN7)
+    download = os.path.join(gen, 's7download.o')
+    subprocess.check_call([cc, '-c', os.path.join(WIN, 'test', 's7download.c'), '-o', download] + flags)
+    faked = (obj_path('net', 's7'), obj_path('setup', 's7'))
+    rest = os.path.join(gen, 's7download.rsp')
+    with open(rest, 'w', encoding='utf-8') as f:
+        f.write('\n'.join(f'"{o}"' for o in objs[:-len(window_parts) - 1] if o not in faked))
+    subprocess.check_call([cxx, '-mconsole', download, f'@{rest}', '-o', os.path.join(test, 's7download.exe')] + libs)
+    watch = os.path.join(gen, 's7watch.o')
+    subprocess.check_call([cc, '-c', os.path.join(WIN, 'test', 's7watch.c'), '-o', watch] + flags)
+    subprocess.check_call([cxx, '-mconsole', watch, f'@{shared}', '-o', os.path.join(test, 's7watch.exe')] + libs)
+    net = os.path.join(gen, 's7net.o')
+    subprocess.check_call([cc, '-c', os.path.join(WIN, 'test', 's7net.c'), '-o', net] + flags)
+    subprocess.check_call([cxx, '-mconsole', net, f'@{shared}', '-o', os.path.join(test, 's7net.exe')] + libs)
 
     vista_test = os.path.join(gen, 'test-vista')
     os.makedirs(vista_test, exist_ok=True)
