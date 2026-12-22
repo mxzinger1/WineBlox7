@@ -1,0 +1,48 @@
+name: Sync Fork with Upstream
+
+on:
+  schedule:
+    - cron: '*/30 * * * *' # Checks every 30 minutes (change to '*/15 * * * *' for every 15 min)
+  workflow_dispatch:       # Manual "Run workflow" button
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout fork
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check and merge upstream changes
+        env:
+          UPSTREAM_REPO: https://github.com/OWNER/WineBlox7.git # <-- Replace OWNER
+          BRANCH: main                                          # <-- Verify branch (main or master)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git remote add upstream "$UPSTREAM_REPO"
+          git fetch upstream "$BRANCH"
+
+          # Stop immediately if there are no new commits upstream
+          LOCAL=$(git rev-parse HEAD)
+          UPSTREAM=$(git rev-parse "upstream/$BRANCH")
+          if [ "$LOCAL" = "$UPSTREAM" ] || git merge-base --is-ancestor "$UPSTREAM" "$LOCAL"; then
+            echo "Already up to date with upstream."
+            exit 0
+          fi
+
+          # Merge new upstream commits while keeping your custom patches
+          if git merge --no-edit "upstream/$BRANCH"; then
+            git push origin "$BRANCH"
+            echo "Synced new upstream changes."
+          else
+            git merge --abort
+            echo "::error::Merge conflict with your custom patches. Resolve manually."
+            exit 1
+          fi
