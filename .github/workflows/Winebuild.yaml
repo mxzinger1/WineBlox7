@@ -211,13 +211,24 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          # Walks up from ...\blox7\runtime\<random>\lib\blox7_webview_helper.exe (or ...\bin\blox7.exe)
-          # to ...\blox7\webview2_runtime, creates the folder recursively if missing, and configures WebView2Loader.dll.
+          # Only patch Windows-compiled sources (skip win/libc which uses Android Bionic headers)
           $hookCode = @'
           #include <windows.h>
-          #include <shlobj.h>
           #include <wchar.h>
           namespace {
+          void Blox7EnsureDirRecursive(const wchar_t* dir) {
+            wchar_t tmp[MAX_PATH] = {0};
+            wcsncpy(tmp, dir, MAX_PATH - 1);
+            for (wchar_t* p = tmp + 1; *p; ++p) {
+              if (*p == L'\\' || *p == L'/') {
+                wchar_t c = *p;
+                *p = L'\0';
+                CreateDirectoryW(tmp, NULL);
+                *p = c;
+              }
+            }
+            CreateDirectoryW(tmp, NULL);
+          }
           struct Blox7BundledWebView2Init {
             Blox7BundledWebView2Init() {
               wchar_t pathBuf[MAX_PATH] = {0};
@@ -240,10 +251,10 @@ jobs:
               }
 
               if (!foundRoot) {
-                wcscpy_s(wvDir, MAX_PATH, L"C:\\users\\xuser\\AppData\\Local\\blox7\\webview2_runtime");
+                wcsncpy(wvDir, L"C:\\users\\xuser\\AppData\\Local\\blox7\\webview2_runtime", MAX_PATH - 1);
               }
 
-              SHCreateDirectoryExW(NULL, wvDir, NULL);
+              Blox7EnsureDirRecursive(wvDir);
 
               SetEnvironmentVariableW(L"WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", wvDir);
               SetEnvironmentVariableW(L"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", L"--no-sandbox --disable-gpu");
@@ -253,7 +264,11 @@ jobs:
           }  // namespace
           '@
           $targets = Get-ChildItem -Path "win" -Recurse -Include *.cc,*.cpp | Where-Object {
-            (Select-String -Path $_.FullName -Pattern "CreateCoreWebView2EnvironmentWithOptions|wWinMain|WinMain|main\(" -Quiet)
+            ($_.FullName -notmatch "[\\/]libc[\\/]") -and
+            (Select-String -Path $_.FullName -Pattern "CreateCoreWebView2EnvironmentWithOptions" -Quiet)
+          }
+          if (-not $targets) {
+            throw "Could not find WebView2 helper source containing CreateCoreWebView2EnvironmentWithOptions!"
           }
           foreach ($f in $targets) {
             Write-Host "Patching bundled WebView2 path into $($f.FullName)"
