@@ -211,38 +211,47 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          # Inject a static constructor into win/src so Blox7.exe and blox7_webview_helper.exe
-          # always point WebView2Loader.dll to <Blox7_exe_dir>\webview2\msedgewebview2.exe
+          # Walks up from ...\blox7\runtime\<random>\lib\blox7_webview_helper.exe (or ...\bin\blox7.exe)
+          # to ...\blox7\webview2_runtime, creates the folder recursively if missing, and configures WebView2Loader.dll.
           $hookCode = @'
           #include <windows.h>
+          #include <shlobj.h>
           #include <wchar.h>
           namespace {
           struct Blox7BundledWebView2Init {
             Blox7BundledWebView2Init() {
-              wchar_t exePath[MAX_PATH] = {0};
-              if (GetModuleFileNameW(NULL, exePath, MAX_PATH) > 0) {
-                wchar_t* slash = wcsrchr(exePath, L'\\');
-                if (slash) {
+              wchar_t pathBuf[MAX_PATH] = {0};
+              wchar_t wvDir[MAX_PATH] = {0};
+              bool foundRoot = false;
+
+              if (GetModuleFileNameW(NULL, pathBuf, MAX_PATH) > 0) {
+                for (int i = 0; i < 6; ++i) {
+                  wchar_t* slash = wcsrchr(pathBuf, L'\\');
+                  if (!slash) break;
                   *slash = L'\0';
-                  // If running inside lib\blox7\blox7_webview_helper.exe, walk up 2 levels to Blox7.exe's folder
-                  size_t len = wcslen(exePath);
-                  if (len > 10 && _wcsicmp(exePath + len - 10, L"\\lib\\blox7") == 0) {
-                    exePath[len - 10] = L'\0';
-                  }
-                  wchar_t wvDir[MAX_PATH] = {0};
-                  _snwprintf(wvDir, MAX_PATH - 1, L"%ls\\webview2", exePath);
-                  if (GetFileAttributesW(wvDir) != INVALID_FILE_ATTRIBUTES) {
-                    SetEnvironmentVariableW(L"WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", wvDir);
-                    SetEnvironmentVariableW(L"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", L"--no-sandbox --disable-gpu");
+                  const wchar_t* base = wcsrchr(pathBuf, L'\\');
+                  base = base ? (base + 1) : pathBuf;
+                  if (_wcsicmp(base, L"blox7") == 0) {
+                    _snwprintf(wvDir, MAX_PATH - 1, L"%ls\\webview2_runtime", pathBuf);
+                    foundRoot = true;
+                    break;
                   }
                 }
               }
+
+              if (!foundRoot) {
+                wcscpy_s(wvDir, MAX_PATH, L"C:\\users\\xuser\\AppData\\Local\\blox7\\webview2_runtime");
+              }
+
+              SHCreateDirectoryExW(NULL, wvDir, NULL);
+
+              SetEnvironmentVariableW(L"WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", wvDir);
+              SetEnvironmentVariableW(L"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", L"--no-sandbox --disable-gpu");
             }
           };
           static Blox7BundledWebView2Init g_blox7BundledWebView2Init;
           }  // namespace
           '@
-          # Append to main entry / webview helper C++ sources in win/
           $targets = Get-ChildItem -Path "win" -Recurse -Include *.cc,*.cpp | Where-Object {
             (Select-String -Path $_.FullName -Pattern "CreateCoreWebView2EnvironmentWithOptions|wWinMain|WinMain|main\(" -Quiet)
           }
@@ -309,17 +318,17 @@ jobs:
           New-Item -ItemType Directory -Force -Path $extractTmp | Out-Null
           & 7z x $cabPath "-o$extractTmp" -y | Out-Null
 
-          # Locate msedgewebview2.exe inside the extracted CAB folder and move its folder to win/out/release/webview2
+          # Locate msedgewebview2.exe inside the extracted CAB folder and move its folder to win/out/release/webview2_runtime
           $msedge = Get-ChildItem -Path $extractTmp -Recurse -Filter "msedgewebview2.exe" | Select-Object -First 1
           if (-not $msedge) {
             throw "msedgewebview2.exe not found inside extracted CAB!"
           }
-          $destWv2 = "win/out/release/webview2"
+          $destWv2 = "win/out/release/webview2_runtime"
           if (Test-Path $destWv2) { Remove-Item -Recurse -Force $destWv2 }
           Move-Item -Path $msedge.Directory.FullName -Destination $destWv2
           Remove-Item -Recurse -Force $extractTmp
 
-          # Package Blox7.exe + webview2\ (and any bundled runtime files in win/out/release) into WineBlox7.zip
+          # Package Blox7.exe + webview2_runtime\ into WineBlox7.zip
           Compress-Archive -Path "win/out/release/*" -DestinationPath "win/out/WineBlox7.zip" -Force
 
       - name: Upload WineBlox7 Bundle to Release Tag
