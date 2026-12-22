@@ -2,15 +2,18 @@ name: Sync Fork with Upstream
 
 on:
   schedule:
-    - cron: '*/30 * * * *' # Checks every 30 minutes (change to '*/15 * * * *' for every 15 min)
-  workflow_dispatch:       # Manual "Run workflow" button
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
   sync:
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - name: Checkout fork
         uses: actions/checkout@v4
@@ -18,29 +21,28 @@ jobs:
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Check and merge upstream changes
-        env:
-          UPSTREAM_REPO: https://github.com/OWNER/WineBlox7.git # <-- Replace OWNER
-          BRANCH: main                                          # <-- Verify branch (main or master)
+      - name: Sync upstream and trigger build on changes
         run: |
+          UPSTREAM_REPO=$(gh api "repos/${{ github.repository }}" --jq .parent.clone_url)
+          BRANCH=$(gh api "repos/${{ github.repository }}" --jq .parent.default_branch)
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
           git remote add upstream "$UPSTREAM_REPO"
           git fetch upstream "$BRANCH"
 
-          # Stop immediately if there are no new commits upstream
           LOCAL=$(git rev-parse HEAD)
           UPSTREAM=$(git rev-parse "upstream/$BRANCH")
           if [ "$LOCAL" = "$UPSTREAM" ] || git merge-base --is-ancestor "$UPSTREAM" "$LOCAL"; then
-            echo "Already up to date with upstream."
+            echo "Already up to date."
             exit 0
           fi
 
-          # Merge new upstream commits while keeping your custom patches
           if git merge --no-edit "upstream/$BRANCH"; then
             git push origin "$BRANCH"
-            echo "Synced new upstream changes."
+            gh workflow run winebuild.yaml --ref "$BRANCH"
+            echo "Synced upstream changes and triggered winebuild.yaml."
           else
             git merge --abort
             echo "::error::Merge conflict with your custom patches. Resolve manually."
