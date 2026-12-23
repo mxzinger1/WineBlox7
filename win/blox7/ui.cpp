@@ -2830,7 +2830,7 @@ void watch_child() {
         g.fallback_reason = d3d9_message;
         g.fallback_name = warp ? L"WARP" : L"OpenGL ES";
         g.detail = g.fallback_reason + L" Starting it on " + g.fallback_name + L"...";
-        if (g.backend.rfind(L"Direct3D 9", 0) == 0) g.backend = warp ? kWarpLabel : L"OpenGL ES";
+        if (g.backend.rfind(L"Direct3D 9", 0) == 0) g.backend = L"Vulkan";
       }
       fit_main_window();
       repaint(g.main);
