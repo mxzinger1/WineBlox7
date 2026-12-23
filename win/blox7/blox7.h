@@ -50,6 +50,7 @@ struct Settings {
   bool renderer_picked = false;
   bool angle = false;
   bool warp = false;
+  std::wstring dxvk_variant = L"sarek";  // "sarek" (Vk 1.1) or "doitsujin"
   std::wstring textures = L"auto";
   std::wstring frame_rate_limit = L"-1";
   std::wstring vsync = L"auto";
