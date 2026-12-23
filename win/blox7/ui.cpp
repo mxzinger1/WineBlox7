@@ -53,8 +53,7 @@ constexpr float kButtonWidth = 75, kButtonHeight = 23, kGap = 7;
 constexpr float kAdvancedWidth = 520, kAdvancedHeight = 288;
 constexpr float kStatusWidth = kMainWidth - 62 - kMargin;
 constexpr int kSlowestRate = 10, kFastestRate = 1000;
-constexpr int kVulkanItem = 0, kGlesItem = 1, kAngleItem = 2, kDirect3D9Item = kDirect3D9Included ? 3 : 4, kWarpItem = kDirect3D9Included ? 4 : 3;
-
+constexpr int kVulkanItem = 0, kD3d11Item = 1, kDirect3D9Item = 2;
 constexpr uint32_t kWhite = 0xFFFFFF, kBlack = 0x000000;
 
 struct Palette {
