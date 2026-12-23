@@ -6,6 +6,7 @@
 #include <locale.h>
 #include <stdlib.h>
 #include <winternl.h>
+#include <wchar.h>
 
 #define HELD 1ll
 #define READERS_NEXT 2ll
