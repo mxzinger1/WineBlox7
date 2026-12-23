@@ -1,6 +1,7 @@
 #include "blox7/graphics/vulkan_etc2_gpu_decoder.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cerrno>
 #include <chrono>
@@ -149,17 +150,18 @@ struct Slot {
 };
 
 constexpr std::size_t kMaxSlots = 16;
-constexpr VkDeviceSize kPassBytes = VkDeviceSize{16} << 20;
-constexpr VkDeviceSize kEncodePassBytes = VkDeviceSize{1} << 20;
+// Larger pass budgets reduce vkQueueSubmit + barrier overhead during heavy streaming.
+constexpr VkDeviceSize kPassBytes = VkDeviceSize{32} << 20;
+constexpr VkDeviceSize kEncodePassBytes = VkDeviceSize{4} << 20;
 constexpr std::uint64_t kSixtyHertzFrameNs = 16666667;
 constexpr std::uint64_t kEncodeJudgedAfterNs = 1000000000;
-constexpr VkDeviceSize kMinBufferBytes = VkDeviceSize{64} << 10;
-constexpr VkDeviceSize kMinDescriptorSets = 16;
+constexpr VkDeviceSize kMinBufferBytes = VkDeviceSize{256} << 10;
+constexpr VkDeviceSize kMinDescriptorSets = 64;
 constexpr VkDeviceSize kCarryAlignment = 16;
 constexpr std::uint32_t kGroupSize = 8;
 constexpr std::chrono::milliseconds kReleaseWait{100};
 
-std::uint32_t ShaderFormat(EtcFormat format) {
+inline std::uint32_t ShaderFormat(EtcFormat format) noexcept {
   switch (format) {
     case EtcFormat::kEtc2Rgb8:
       return 0;
@@ -183,11 +185,13 @@ std::uint32_t ShaderFormat(EtcFormat format) {
   return 0;
 }
 
-VkDeviceSize AlignUp(VkDeviceSize value, VkDeviceSize alignment) {
-  return (value + alignment - 1) / alignment * alignment;
+// Fast power-of-two align using bitmask (alignment is guaranteed power-of-two).
+inline VkDeviceSize AlignUp(VkDeviceSize value, VkDeviceSize alignment) noexcept {
+  const VkDeviceSize mask = alignment - 1;
+  return (value + mask) & ~mask;
 }
 
-VkDeviceSize PowerOfTwoAtLeast(VkDeviceSize value) {
+inline VkDeviceSize PowerOfTwoAtLeast(VkDeviceSize value) noexcept {
   VkDeviceSize result = 1;
   while (result < value) {
     result <<= 1;
@@ -195,9 +199,11 @@ VkDeviceSize PowerOfTwoAtLeast(VkDeviceSize value) {
   return result;
 }
 
-void Barrier(const Functions& vk, VkCommandBuffer command,
-             VkPipelineStageFlags source_stage, VkAccessFlags source_access,
-             VkPipelineStageFlags target_stage, VkAccessFlags target_access) {
+inline void Barrier(const Functions& vk, VkCommandBuffer command,
+                    VkPipelineStageFlags source_stage,
+                    VkAccessFlags source_access,
+                    VkPipelineStageFlags target_stage,
+                    VkAccessFlags target_access) {
   VkMemoryBarrier barrier{};
   barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
   barrier.srcAccessMask = source_access;
@@ -866,7 +872,7 @@ struct Etc2GpuDecoder::State {
   ~State();
 
   bool CreatePipeline();
-  VkPipeline Encoder() const {
+  inline VkPipeline Encoder() const {
     return encoder != nullptr ? encoder->Pipeline() : VK_NULL_HANDLE;
   }
   bool Plan(const Etc2GpuUpload& upload, std::vector<Band>* out) const;
@@ -920,6 +926,7 @@ struct Etc2GpuDecoder::State {
   std::vector<VkDescriptorSet> sets;
   std::vector<VkDescriptorBufferInfo> buffers;
   std::vector<VkWriteDescriptorSet> writes;
+  std::vector<Slot*> submitted_scratch;
 };
 
 Etc2GpuDecoder::State::~State() {
@@ -949,11 +956,15 @@ bool Etc2GpuDecoder::State::CreatePipeline() {
 
 bool Etc2GpuDecoder::State::Plan(const Etc2GpuUpload& upload,
                                  std::vector<Band>* out) const {
-  if (upload.source == VK_NULL_HANDLE || upload.target == VK_NULL_HANDLE ||
-      upload.width == 0 || upload.height == 0 || upload.layers == 0 ||
-      (upload.bc ? Encoder() == VK_NULL_HANDLE
-                 : !Etc2GpuDecodable(upload.format, upload.width)) ||
-      upload.target_offset % 4 != 0) {
+  if (__builtin_expect(upload.source == VK_NULL_HANDLE ||
+                           upload.target == VK_NULL_HANDLE ||
+                           upload.width == 0 || upload.height == 0 ||
+                           upload.layers == 0 ||
+                           (upload.bc ? Encoder() == VK_NULL_HANDLE
+                                      : !Etc2GpuDecodable(upload.format,
+                                                          upload.width)) ||
+                           upload.target_offset % 4 != 0,
+                       0)) {
     return false;
   }
   const VkDeviceSize block_bytes = EtcBlockBytes(upload.format);
@@ -963,12 +974,14 @@ bool Etc2GpuDecoder::State::Plan(const Etc2GpuUpload& upload,
   const VkDeviceSize row_stride = upload.source_row_stride;
   const VkDeviceSize layer_stride = upload.source_layer_stride;
   const VkDeviceSize layer_span = (block_rows - 1) * row_stride + packed_row;
-  if (row_stride < packed_row || row_stride % 4 != 0 ||
-      row_stride / 4 > UINT32_MAX ||
-      (upload.layers > 1 &&
-       (layer_stride < layer_span || layer_stride % 4 != 0 ||
-        layer_stride / 4 > UINT32_MAX)) ||
-      blocks_wide > VkDeviceSize{max_groups[0]} * kGroupSize) {
+  if (__builtin_expect(
+          row_stride < packed_row || row_stride % 4 != 0 ||
+              row_stride / 4 > UINT32_MAX ||
+              (upload.layers > 1 &&
+               (layer_stride < layer_span || layer_stride % 4 != 0 ||
+                layer_stride / 4 > UINT32_MAX)) ||
+              blocks_wide > VkDeviceSize{max_groups[0]} * kGroupSize,
+          0)) {
     return false;
   }
   const VkDeviceSize target_row =
@@ -982,8 +995,10 @@ bool Etc2GpuDecoder::State::Plan(const Etc2GpuUpload& upload,
   const VkDeviceSize target_budget = max_range - target_slack;
   const VkDeviceSize max_rows = VkDeviceSize{max_groups[1]} * kGroupSize;
   const VkDeviceSize span = (upload.layers - 1) * layer_stride + layer_span;
-  if (upload.layers <= max_groups[2] && block_rows <= max_rows &&
-      span <= source_budget && target_layer * upload.layers <= target_budget) {
+  if (__builtin_expect(upload.layers <= max_groups[2] &&
+                           block_rows <= max_rows && span <= source_budget &&
+                           target_layer * upload.layers <= target_budget,
+                       1)) {
     if (out != nullptr) {
       Band band;
       band.upload = &upload;
@@ -1129,7 +1144,7 @@ Slot* Etc2GpuDecoder::State::Acquire(std::uint32_t family) {
       slot->pending = false;
       return slot.get();
     }
-    if (status != VK_NOT_READY) {
+    if (__builtin_expect(status != VK_NOT_READY, 0)) {
       return nullptr;
     }
     if (oldest == nullptr || slot->serial < oldest->serial) {
@@ -1236,7 +1251,7 @@ bool Etc2GpuDecoder::State::AllocateBuffer(VkDeviceSize bytes,
 
 bool Etc2GpuDecoder::State::ReserveBlocks(Slot* slot, VkDeviceSize bytes,
                                           std::size_t set_count) {
-  if (slot->blocks_capacity < bytes) {
+  if (__builtin_expect(slot->blocks_capacity < bytes, 0)) {
     ReleaseBlocks(slot);
     const VkDeviceSize capacity =
         PowerOfTwoAtLeast(std::max(bytes, kMinBufferBytes));
@@ -1249,7 +1264,7 @@ bool Etc2GpuDecoder::State::ReserveBlocks(Slot* slot, VkDeviceSize bytes,
     }
     slot->blocks_capacity = capacity;
   }
-  if (slot->descriptor_capacity < set_count) {
+  if (__builtin_expect(slot->descriptor_capacity < set_count, 0)) {
     if (slot->descriptors != VK_NULL_HANDLE) {
       vk.DestroyDescriptorPool(device, slot->descriptors, nullptr);
     }
@@ -1276,7 +1291,7 @@ bool Etc2GpuDecoder::State::ReserveBlocks(Slot* slot, VkDeviceSize bytes,
     return false;
   }
   layouts.assign(set_count, set_layout);
-  sets.assign(set_count, VK_NULL_HANDLE);
+  sets.resize(set_count);
   VkDescriptorSetAllocateInfo allocate_info{};
   allocate_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
   allocate_info.descriptorPool = slot->descriptors;
@@ -1287,7 +1302,7 @@ bool Etc2GpuDecoder::State::ReserveBlocks(Slot* slot, VkDeviceSize bytes,
 }
 
 bool Etc2GpuDecoder::State::ReserveCarry(Slot* slot, VkDeviceSize bytes) {
-  if (slot->carry_capacity >= bytes) {
+  if (__builtin_expect(slot->carry_capacity >= bytes, 1)) {
     return true;
   }
   ReleaseCarry(slot);
@@ -1302,9 +1317,11 @@ bool Etc2GpuDecoder::State::ReserveCarry(Slot* slot, VkDeviceSize bytes) {
 }
 
 void Etc2GpuDecoder::State::ReadTimer(Slot* slot) {
+  if (__builtin_expect(slot->timed_blocks == 0, 1)) {
+    return;
+  }
   std::uint64_t ticks[2] = {};
-  if (slot->timed_blocks != 0 &&
-      (!slot->pending ||
+  if ((!slot->pending ||
        vk.GetFenceStatus(device, slot->fence) == VK_SUCCESS) &&
       vk.GetQueryPoolResults(device, slot->timer, 0, 2, sizeof(ticks), ticks,
                              sizeof(ticks[0]),
@@ -1363,7 +1380,7 @@ bool Etc2GpuDecoder::State::SubmitDecodes(VkQueue queue, Slot* slot,
       judged = judged && !band.upload->host_target;
     }
     const VkDeviceSize window =
-        band.target_offset - band.target_offset % alignment;
+        band.target_offset - (band.target_offset & (alignment - 1));
     buffers[index * 2] = {slot->blocks, band.blocks_offset, band.source_bytes};
     buffers[index * 2 + 1] = {band.upload->target, window,
                               band.target_offset + band.target_bytes - window};
@@ -1386,7 +1403,7 @@ bool Etc2GpuDecoder::State::SubmitDecodes(VkQueue queue, Slot* slot,
   const bool timed = encoded != 0 && slot->timer != VK_NULL_HANDLE;
   if (timed) {
     vk.CmdResetQueryPool(slot->command, slot->timer, 0, 2);
-    vk.CmdWriteTimestamp(slot->command, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
+    vk.CmdWriteTimestamp(slot->command, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
                          slot->timer, 0);
   }
   for (std::size_t index = 0; index < count;) {
@@ -1401,7 +1418,7 @@ bool Etc2GpuDecoder::State::SubmitDecodes(VkQueue queue, Slot* slot,
                      static_cast<std::uint32_t>(regions.size()),
                      regions.data());
   }
-    Barrier(vk, slot->command, VK_PIPELINE_STAGE_TRANSFER_BIT,
+  Barrier(vk, slot->command, VK_PIPELINE_STAGE_TRANSFER_BIT,
           VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
           VK_ACCESS_SHADER_READ_BIT);
   VkPipeline bound = VK_NULL_HANDLE;
@@ -1453,7 +1470,7 @@ bool Etc2GpuDecoder::State::SubmitDecodes(VkQueue queue, Slot* slot,
   Barrier(vk, slot->command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
           VK_ACCESS_SHADER_WRITE_BIT, reader_stage, reader_access);
   if (timed) {
-    vk.CmdWriteTimestamp(slot->command, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
+    vk.CmdWriteTimestamp(slot->command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                          slot->timer, 1);
   }
   if (!Finish(queue, slot)) {
@@ -1588,10 +1605,10 @@ void Etc2GpuDecoder::State::CheckEncoder(VkQueue queue, std::uint32_t family) {
   if (ran) {
     encoder->Checking();
   }
-  std::vector<Slot*> submitted;
-  ran = ran && SubmitBands(queue, family, &submitted, true);
-  Drain(submitted);
-  for (const Slot* slot : submitted) {
+  submitted_scratch.clear();
+  ran = ran && SubmitBands(queue, family, &submitted_scratch, true);
+  Drain(submitted_scratch);
+  for (const Slot* slot : submitted_scratch) {
     ran = ran && !slot->pending;
   }
   if (ran) {
@@ -1657,6 +1674,14 @@ std::unique_ptr<Etc2GpuDecoder> Etc2GpuDecoder::Create(
   state->compute.resize(family_count);
   state->transfer.resize(family_count);
   state->tick_masks.resize(family_count);
+  state->bands.reserve(64);
+  state->pieces.reserve(64);
+  state->regions.reserve(64);
+  state->layouts.reserve(64);
+  state->sets.reserve(64);
+  state->buffers.reserve(128);
+  state->writes.reserve(128);
+  state->submitted_scratch.reserve(kMaxSlots);
   bool any = false;
   for (std::uint32_t index = 0; index < family_count; ++index) {
     const VkQueueFlags flags = families[index].queueFlags;
@@ -1700,10 +1725,12 @@ bool Etc2GpuDecoder::Accepts(const Etc2GpuUpload& upload) const {
 
 bool Etc2GpuDecoder::Decode(VkQueue queue, std::uint32_t family,
                             const Etc2GpuUpload* uploads, std::size_t count) {
-  if (count == 0) {
+  if (__builtin_expect(count == 0, 0)) {
     return true;
   }
-  if (queue == VK_NULL_HANDLE || uploads == nullptr || !DecodesOn(family)) {
+  if (__builtin_expect(queue == VK_NULL_HANDLE || uploads == nullptr ||
+                           !DecodesOn(family),
+                       0)) {
     return false;
   }
   State& state = *state_;
@@ -1711,7 +1738,9 @@ bool Etc2GpuDecoder::Decode(VkQueue queue, std::uint32_t family,
   for (const auto& slot : state.slots[family]) {
     state.ReadTimer(slot.get());
   }
-  if (state.Encoder() != VK_NULL_HANDLE && !state.encoder->Checked() &&
+  if (__builtin_expect(state.Encoder() != VK_NULL_HANDLE &&
+                           !state.encoder->Checked(),
+                       0) &&
       std::any_of(uploads, uploads + count,
                   [](const Etc2GpuUpload& upload) { return upload.bc; })) {
     state.CheckEncoder(queue, family);
@@ -1722,16 +1751,18 @@ bool Etc2GpuDecoder::Decode(VkQueue queue, std::uint32_t family,
       return false;
     }
   }
-  std::vector<Slot*> submitted;
-  return state.SubmitBands(queue, family, &submitted, false);
+  state.submitted_scratch.clear();
+  return state.SubmitBands(queue, family, &state.submitted_scratch, false);
 }
 
 bool Etc2GpuDecoder::Copy(VkQueue queue, std::uint32_t family,
                           const Etc2GpuCopy* copies, std::size_t count) {
-  if (count == 0) {
+  if (__builtin_expect(count == 0, 0)) {
     return true;
   }
-  if (queue == VK_NULL_HANDLE || copies == nullptr || !CopiesOn(family)) {
+  if (__builtin_expect(queue == VK_NULL_HANDLE || copies == nullptr ||
+                           !CopiesOn(family),
+                       0)) {
     return false;
   }
   State& state = *state_;
@@ -1739,8 +1770,9 @@ bool Etc2GpuDecoder::Copy(VkQueue queue, std::uint32_t family,
   state.pieces.clear();
   for (std::size_t index = 0; index < count; ++index) {
     const Etc2GpuCopy& copy = copies[index];
-    if (copy.data == nullptr || copy.size == 0 ||
-        copy.target == VK_NULL_HANDLE) {
+    if (__builtin_expect(copy.data == nullptr || copy.size == 0 ||
+                             copy.target == VK_NULL_HANDLE,
+                         0)) {
       return false;
     }
     for (VkDeviceSize offset = 0; offset < copy.size;
@@ -1753,7 +1785,7 @@ bool Etc2GpuDecoder::Copy(VkQueue queue, std::uint32_t family,
       state.pieces.push_back(piece);
     }
   }
-  std::vector<Slot*> submitted;
+  state.submitted_scratch.clear();
   for (std::size_t first = 0; first < state.pieces.size();) {
     VkDeviceSize used = 0;
     std::size_t last = first;
@@ -1766,14 +1798,14 @@ bool Etc2GpuDecoder::Copy(VkQueue queue, std::uint32_t family,
       piece.carry_offset = offset;
       used = offset + piece.size;
     }
-        Slot* slot = state.Acquire(family);
+    Slot* slot = state.Acquire(family);
     if (slot == nullptr || !state.ReserveCarry(slot, used) ||
         !state.SubmitCopies(queue, slot, &state.pieces[first], last - first,
                             false)) {
-      state.Drain(submitted);
+      state.Drain(state.submitted_scratch);
       return false;
     }
-    submitted.push_back(slot);
+    state.submitted_scratch.push_back(slot);
     first = last;
   }
   return true;
