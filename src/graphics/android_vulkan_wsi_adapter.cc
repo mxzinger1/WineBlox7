@@ -1,19 +1,23 @@
 #include "blox7/graphics/android_vulkan_wsi_adapter.h"
 
 #include <algorithm>
+#include <string_view>
 
 namespace blox7 {
 namespace graphics {
 namespace {
 
-bool Contains(const std::vector<std::string>& values,
-              const std::string& candidate) {
-  return std::find(values.begin(), values.end(), candidate) != values.end();
+inline bool Contains(const std::vector<std::string>& values,
+                     std::string_view candidate) noexcept {
+  for (const std::string& value : values) {
+    if (value == candidate) return true;
+  }
+  return false;
 }
 
 Status AppendUniqueExtension(const std::string& extension,
                              std::vector<std::string>* output) {
-  if (extension.empty()) {
+  if (__builtin_expect(extension.empty(), 0)) {
     return Status::Error(StatusCode::kInvalidArgument,
                          "Vulkan extension names must not be empty");
   }
@@ -26,7 +30,7 @@ Status AppendUniqueExtension(const std::string& extension,
 }  // namespace
 
 VkResult NormalizeAndroidSwapchainResult(VkResult result) {
-  return result == VK_SUBOPTIMAL_KHR ? VK_SUCCESS : result;
+  return __builtin_expect(result == VK_SUBOPTIMAL_KHR, 0) ? VK_SUCCESS : result;
 }
 
 Status TranslateAndroidVulkanInstanceExtensions(
@@ -115,19 +119,17 @@ AndroidVulkanResult AndroidVulkanWsiAdapter::CreateAndroidSurface(
     return kAndroidVulkanErrorInitializationFailed;
   }
   Status status = host_wsi_->CreateSurface(instance, allocator, surface);
-  if (status.ok()) {
+  if (__builtin_expect(status.ok(), 1)) {
     return kAndroidVulkanSuccess;
   }
-  if (status.message().find("VK_ERROR_OUT_OF_HOST_MEMORY") !=
-      std::string::npos) {
+  const std::string& msg = status.message();
+  if (msg.find("VK_ERROR_OUT_OF_HOST_MEMORY") != std::string::npos) {
     return VK_ERROR_OUT_OF_HOST_MEMORY;
   }
-  if (status.message().find("VK_ERROR_OUT_OF_DEVICE_MEMORY") !=
-      std::string::npos) {
+  if (msg.find("VK_ERROR_OUT_OF_DEVICE_MEMORY") != std::string::npos) {
     return VK_ERROR_OUT_OF_DEVICE_MEMORY;
   }
-  if (status.message().find("VK_ERROR_NATIVE_WINDOW_IN_USE_KHR") !=
-      std::string::npos) {
+  if (msg.find("VK_ERROR_NATIVE_WINDOW_IN_USE_KHR") != std::string::npos) {
     return VK_ERROR_NATIVE_WINDOW_IN_USE_KHR;
   }
   return kAndroidVulkanErrorInitializationFailed;
