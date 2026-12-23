@@ -1401,9 +1401,9 @@ bool Etc2GpuDecoder::State::SubmitDecodes(VkQueue queue, Slot* slot,
                      static_cast<std::uint32_t>(regions.size()),
                      regions.data());
   }
-  Barrier(vk, slot->command, VK_PIPELINE_STAGE_TRANSFER_BIT,
+    Barrier(vk, slot->command, VK_PIPELINE_STAGE_TRANSFER_BIT,
           VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-          VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
+          VK_ACCESS_SHADER_READ_BIT);
   VkPipeline bound = VK_NULL_HANDLE;
   for (std::size_t index = 0; index < count; ++index) {
     const Band& band = first[index];
