@@ -24,20 +24,38 @@ namespace libc_shim {
 
 namespace {
 
+struct MappingEntry {
+  std::string android_prefix;
+  std::string host_prefix;
+  char first_char = '\0';
+  size_t android_len = 0;
+  size_t host_len = 0;
+};
+
 std::unordered_map<std::string, std::string> g_path_mappings;
-std::vector<std::pair<std::string, std::string>> g_sorted_mappings;
+std::vector<MappingEntry> g_sorted_mappings;
 std::vector<std::string> g_ca_bundle_aliases;
 std::unordered_map<std::string, std::string> g_mod_files;
-bool g_has_mods = false;
+std::atomic<bool> g_has_mods{false};
 
 bool g_installed = false;
 std::atomic<GuestAllocator> g_guest_allocator{nullptr};
 
 void RebuildSortedMappings() {
-  g_sorted_mappings.assign(g_path_mappings.begin(), g_path_mappings.end());
+  g_sorted_mappings.clear();
+  g_sorted_mappings.reserve(g_path_mappings.size());
+  for (const auto& [android_prefix, host_prefix] : g_path_mappings) {
+    MappingEntry entry;
+    entry.android_prefix = android_prefix;
+    entry.host_prefix = host_prefix;
+    entry.first_char = android_prefix.empty() ? '\0' : android_prefix[0];
+    entry.android_len = android_prefix.size();
+    entry.host_len = host_prefix.size();
+    g_sorted_mappings.push_back(std::move(entry));
+  }
   std::sort(g_sorted_mappings.begin(), g_sorted_mappings.end(),
-            [](const auto& a, const auto& b) {
-              return a.first.size() > b.first.size();
+            [](const MappingEntry& a, const MappingEntry& b) {
+              return a.android_len > b.android_len;
             });
 }
 
@@ -71,7 +89,9 @@ constexpr std::array<std::pair<const char*, const char*>, 2> kRenamedSounds = {{
 }};
 
 std::string Lowercase(std::string text) {
-  for (char& ch : text) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+  for (char& ch : text) {
+    ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+  }
   return text;
 }
 
@@ -87,22 +107,28 @@ std::string WithoutSoundExtension(std::string name) {
     return name.size() > extension.size() &&
            name.compare(name.size() - extension.size(), extension.size(), extension) == 0;
   };
-  while (std::any_of(kSoundExtensions.begin(), kSoundExtensions.end(), ends_name)) name.resize(name.size() - 4);
+  while (std::any_of(kSoundExtensions.begin(), kSoundExtensions.end(), ends_name)) {
+    name.resize(name.size() - 4);
+  }
   return name;
 }
 
 std::map<std::string, std::string> OtherSoundNames() {
   std::map<std::string, std::string> sounds;
-  for (const auto& [name, file] : g_mod_files)
+  for (const auto& [name, file] : g_mod_files) {
     if (name.rfind(kModSounds, 0) == 0) sounds.emplace(name, file);
+  }
   std::map<std::string, std::string> others;
   for (const auto& [name, file] : sounds) {
     std::vector<std::string> names = {WithoutSoundExtension(name)};
-    for (const auto& [old_name, new_name] : kRenamedSounds)
+    for (const auto& [old_name, new_name] : kRenamedSounds) {
       if (names.front() == old_name) names.push_back(new_name);
-    for (const std::string& other : names)
-      for (const char* extension : kSoundExtensions)
+    }
+    for (const std::string& other : names) {
+      for (const char* extension : kSoundExtensions) {
         if (sounds.count(other + extension) == 0) others.emplace(other + extension, file);
+      }
+    }
   }
   return others;
 }
@@ -128,28 +154,41 @@ std::string DefaultDataRoot() {
   return RuntimeRoot() + "/data";
 }
 
-bool PrefixMatchesPath(std::string_view path, std::string_view prefix) {
-  if (path.size() < prefix.size()) {
+inline bool PrefixMatchesPath(const char* path, size_t path_len,
+                              const MappingEntry& entry) noexcept {
+  if (path_len < entry.android_len || path[0] != entry.first_char) {
     return false;
   }
-  if (path.compare(0, prefix.size(), prefix) != 0) {
+  if (std::memcmp(path, entry.android_prefix.data(), entry.android_len) != 0) {
     return false;
   }
-  return path.size() == prefix.size() || path[prefix.size()] == '/';
+  return path_len == entry.android_len || path[entry.android_len] == '/';
 }
 
-const char* HostPath(const char* path, std::string* storage) {
-  if (path == nullptr) {
+// Fast zero-alloc path rewrite into stack buffer; falls back to heap only if >= PATH_MAX.
+inline const char* HostPath(const char* path, char* stack_buf,
+                            std::string* heap_fallback = nullptr) noexcept {
+  if (__builtin_expect(path == nullptr, 0)) {
     return nullptr;
   }
-  const std::string_view view(path);
-  for (const auto& [android_prefix, host_prefix] : g_sorted_mappings) {
-    if (PrefixMatchesPath(view, android_prefix)) {
-      storage->clear();
-      storage->reserve(host_prefix.size() + (view.size() - android_prefix.size()));
-      storage->append(host_prefix);
-      storage->append(view.substr(android_prefix.size()));
-      return storage->c_str();
+  const size_t path_len = std::strlen(path);
+  for (const MappingEntry& entry : g_sorted_mappings) {
+    if (PrefixMatchesPath(path, path_len, entry)) {
+      const size_t tail_len = path_len - entry.android_len;
+      const size_t out_len = entry.host_len + tail_len;
+      if (__builtin_expect(out_len < PATH_MAX, 1)) {
+        std::memcpy(stack_buf, entry.host_prefix.data(), entry.host_len);
+        std::memcpy(stack_buf + entry.host_len, path + entry.android_len, tail_len + 1);
+        return stack_buf;
+      }
+      if (heap_fallback != nullptr) {
+        heap_fallback->clear();
+        heap_fallback->reserve(out_len);
+        heap_fallback->append(entry.host_prefix);
+        heap_fallback->append(path + entry.android_len, tail_len);
+        return heap_fallback->c_str();
+      }
+      break;
     }
   }
   return path;
@@ -320,7 +359,7 @@ void ConfigureModPathMappings() {
     error.clear();
     for (const auto& [name, file] : OtherSoundNames()) map(name, file);
   }
-  g_has_mods = !g_mod_files.empty();
+  g_has_mods.store(!g_mod_files.empty(), std::memory_order_release);
   const char* font = GetEnvNonEmpty("BLOX7_FONT_FILE");
   if (font != nullptr && !assets.empty() && access(font, R_OK) == 0) {
     for (const std::string folder : {"content/fonts", "fonts"}) {
@@ -339,9 +378,10 @@ void ConfigureModPathMappings() {
   }
 }
 
-bool HasMods() { return g_has_mods; }
+bool HasMods() { return g_has_mods.load(std::memory_order_acquire); }
 
 bool HasModAsset(std::string_view name) {
+  if (!g_has_mods.load(std::memory_order_acquire)) return false;
   const std::string wanted = Lowercase(std::string(name));
   return g_mod_files.count("content/" + wanted) != 0 || g_mod_files.count("extracontent/" + wanted) != 0;
 }
@@ -425,12 +465,12 @@ void Install() {
 }
 
 std::string TranslatePath(const std::string& android_path) {
-  for (const auto& [android_prefix, host_prefix] : g_sorted_mappings) {
-    if (PrefixMatchesPath(android_path, android_prefix)) {
+  for (const MappingEntry& entry : g_sorted_mappings) {
+    if (PrefixMatchesPath(android_path.c_str(), android_path.size(), entry)) {
       std::string out;
-      out.reserve(host_prefix.size() + (android_path.size() - android_prefix.size()));
-      out.append(host_prefix);
-      out.append(android_path, android_prefix.size(), std::string::npos);
+      out.reserve(entry.host_len + (android_path.size() - entry.android_len));
+      out.append(entry.host_prefix);
+      out.append(android_path, entry.android_len, std::string::npos);
       return out;
     }
   }
@@ -446,112 +486,122 @@ void RegisterPathMapping(const std::string& android_prefix,
 }  // namespace libc_shim
 
 extern "C" bool blox7_mod_file(const char* relative, char* file, size_t size) {
-  if (relative == nullptr || file == nullptr || libc_shim::g_mod_files.empty()) return false;
+  if (__builtin_expect(
+          relative == nullptr || file == nullptr ||
+              !libc_shim::g_has_mods.load(std::memory_order_acquire),
+          1)) {
+    return false;
+  }
   static thread_local std::string key;
   key.assign(relative);
-  for (char& ch : key) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+  for (char& ch : key) {
+    ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+  }
   const auto found = libc_shim::g_mod_files.find(key);
-  if (found == libc_shim::g_mod_files.end() || found->second.size() >= size) return false;
+  if (found == libc_shim::g_mod_files.end() || found->second.size() >= size) {
+    return false;
+  }
   std::memcpy(file, found->second.c_str(), found->second.size() + 1);
   return true;
 }
 
 extern "C" int blox7_open(const char* path, int flags, ...) {
-  std::string translated;
-  const char* host_path = libc_shim::HostPath(path, &translated);
-  int result = -1;
+  char buf[PATH_MAX];
+  std::string fallback;
+  const char* host_path = libc_shim::HostPath(path, buf, &fallback);
   if ((flags & O_CREAT) != 0) {
     va_list args;
     va_start(args, flags);
     mode_t mode = static_cast<mode_t>(va_arg(args, int));
     va_end(args);
-    result = ::open(host_path, flags, mode);
-  } else {
-    result = ::open(host_path, flags);
+    return ::open(host_path, flags, mode);
   }
-  return result;
+  return ::open(host_path, flags);
 }
 
 extern "C" int blox7___open_2(const char* path, int flags) {
-  std::string translated;
-  const char* host_path = libc_shim::HostPath(path, &translated);
-  int result = -1;
+  char buf[PATH_MAX];
+  std::string fallback;
+  const char* host_path = libc_shim::HostPath(path, buf, &fallback);
   if ((flags & O_CREAT) != 0) {
-    result = ::open(host_path, flags, 0600);
-  } else {
-    result = ::open(host_path, flags);
+    return ::open(host_path, flags, 0600);
   }
-  return result;
+  return ::open(host_path, flags);
 }
 
 extern "C" FILE* blox7_fopen(const char* path, const char* mode) {
-  std::string translated;
-  const char* host_path = libc_shim::HostPath(path, &translated);
-  FILE* result = ::fopen(host_path, mode);
-  return result;
+  char buf[PATH_MAX];
+  std::string fallback;
+  return ::fopen(libc_shim::HostPath(path, buf, &fallback), mode);
 }
 
 extern "C" int blox7_access(const char* path, int mode) {
-  std::string translated;
-  const char* host_path = libc_shim::HostPath(path, &translated);
-  int result = ::access(host_path, mode);
-  return result;
+  char buf[PATH_MAX];
+  std::string fallback;
+  return ::access(libc_shim::HostPath(path, buf, &fallback), mode);
 }
 
 extern "C" int blox7_stat(const char* path, struct stat* statbuf) {
-  std::string translated;
-  const char* host_path = libc_shim::HostPath(path, &translated);
-  int result = ::stat(host_path, statbuf);
-  return result;
+  char buf[PATH_MAX];
+  std::string fallback;
+  return ::stat(libc_shim::HostPath(path, buf, &fallback), statbuf);
 }
 
 extern "C" int blox7_lstat(const char* path, struct stat* statbuf) {
-  std::string translated;
-  const char* host_path = libc_shim::HostPath(path, &translated);
-  int result = ::lstat(host_path, statbuf);
-  return result;
+  char buf[PATH_MAX];
+  std::string fallback;
+  return ::lstat(libc_shim::HostPath(path, buf, &fallback), statbuf);
 }
 
 extern "C" int blox7_statvfs(const char* path, struct statvfs* statbuf) {
-  std::string translated;
-  return ::statvfs(libc_shim::HostPath(path, &translated), statbuf);
+  char buf[PATH_MAX];
+  std::string fallback;
+  return ::statvfs(libc_shim::HostPath(path, buf, &fallback), statbuf);
 }
 
 extern "C" int blox7_statfs(const char* path, struct statfs* statbuf) {
-  std::string translated;
-  return ::statfs(libc_shim::HostPath(path, &translated), statbuf);
+  char buf[PATH_MAX];
+  std::string fallback;
+  return ::statfs(libc_shim::HostPath(path, buf, &fallback), statbuf);
 }
 
 extern "C" int blox7_mkdir(const char* path, mode_t mode) {
-  std::string translated;
-  return ::mkdir(libc_shim::HostPath(path, &translated), mode);
+  char buf[PATH_MAX];
+  std::string fallback;
+  return ::mkdir(libc_shim::HostPath(path, buf, &fallback), mode);
 }
 
 extern "C" DIR* blox7_opendir(const char* path) {
-  std::string translated;
-  return ::opendir(libc_shim::HostPath(path, &translated));
+  char buf[PATH_MAX];
+  std::string fallback;
+  return ::opendir(libc_shim::HostPath(path, buf, &fallback));
 }
 
 extern "C" int blox7_rename(const char* old_path, const char* new_path) {
-  std::string translated_old;
-  std::string translated_new;
-  return ::rename(libc_shim::HostPath(old_path, &translated_old),
-                  libc_shim::HostPath(new_path, &translated_new));
+  char old_buf[PATH_MAX];
+  char new_buf[PATH_MAX];
+  std::string old_fallback;
+  std::string new_fallback;
+  return ::rename(libc_shim::HostPath(old_path, old_buf, &old_fallback),
+                  libc_shim::HostPath(new_path, new_buf, &new_fallback));
 }
 
 extern "C" int blox7_unlink(const char* path) {
-  std::string translated;
-  return ::unlink(libc_shim::HostPath(path, &translated));
+  char buf[PATH_MAX];
+  std::string fallback;
+  return ::unlink(libc_shim::HostPath(path, buf, &fallback));
 }
 
 extern "C" int blox7_rmdir(const char* path) {
-  std::string translated;
-  return ::rmdir(libc_shim::HostPath(path, &translated));
+  char buf[PATH_MAX];
+  std::string fallback;
+  return ::rmdir(libc_shim::HostPath(path, buf, &fallback));
 }
 
 extern "C" char* blox7_realpath(const char* path, char* resolved_path) {
-  std::string translated;
-  const char* host_path = libc_shim::HostPath(path, &translated);
+  char buf[PATH_MAX];
+  std::string fallback;
+  const char* host_path = libc_shim::HostPath(path, buf, &fallback);
   if (resolved_path != nullptr) {
     return ::realpath(host_path, resolved_path);
   }
@@ -576,8 +626,9 @@ extern "C" char* blox7_realpath(const char* path, char* resolved_path) {
 
 extern "C" ssize_t blox7_readlink(const char* path, char* buf,
                                       size_t bufsiz) {
-  std::string translated;
-  return ::readlink(libc_shim::HostPath(path, &translated), buf, bufsiz);
+  char stack_buf[PATH_MAX];
+  std::string fallback;
+  return ::readlink(libc_shim::HostPath(path, stack_buf, &fallback), buf, bufsiz);
 }
 
 extern "C" ssize_t blox7___readlink_chk(const char* path, char* buf,
