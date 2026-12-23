@@ -212,6 +212,12 @@ bool WindowPointerCaptureOwner::Apply(bool capture, bool cursor_visible,
   const bool recenter = capture && center && !centered_;
   if (state_valid_ && capture == captured_ && cursor_visible == cursor_visible_ &&
       pinned == pin_requested_ && !recenter) {
+    if (capture && backend_ != nullptr) {
+      // Continuously re-anchor the host pointer while captured to prevent drift under Wine.
+      backend_->Apply({capture, cursor_visible,
+                       pinned ? std::nullopt : right_drag_anchor_,
+                       restore_position, capture && center, pinned});
+    }
     return true;
   }
   if (backend_ == nullptr) {
@@ -304,6 +310,11 @@ bool SdlPointerCaptureBackend::Apply(const PointerCaptureRequest& request) {
         SDL_WarpMouseInWindow(window, capture_anchor_x_, capture_anchor_y_);
       }
     }
+  }
+  if (request.relative_mode && relative_mode_ && capture_anchor_valid_ &&
+      SDL_GetKeyboardFocus() == window) {
+    RestoreAnchor(window, capture_anchor_x_, capture_anchor_y_);
+    warp_ = PointerPosition{capture_anchor_x_, capture_anchor_y_};
   }
   const bool restoring = !request.relative_mode && relative_mode_ &&
                          request.restore_position && capture_anchor_valid_;
