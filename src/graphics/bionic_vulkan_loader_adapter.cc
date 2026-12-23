@@ -1678,7 +1678,8 @@ void PrepareEtc2Submit2(VkQueue queue, std::uint32_t submit_count,
   if (submits == nullptr || !State().etc2.HasPendingUploads()) {
     return;
   }
-  std::vector<VkCommandBuffer> command_buffers;
+  static thread_local std::vector<VkCommandBuffer> command_buffers;
+  command_buffers.clear();
   for (std::uint32_t index = 0; index < submit_count; ++index) {
     for (std::uint32_t info = 0; info < submits[index].commandBufferInfoCount;
          ++info) {
@@ -1741,10 +1742,10 @@ std::string InstanceKey(const VkInstanceCreateInfo& info) {
   AppendKey(&key, &info.flags, sizeof info.flags);
   if (const VkApplicationInfo* app = info.pApplicationInfo) {
     AppendKey(&key, app->pApplicationName);
-    AppendKey(&key, &app->applicationVersion, sizeof app->applicationVersion);
+    AppendKey(&key, app->applicationVersion, sizeof app->applicationVersion);
     AppendKey(&key, app->pEngineName);
-    AppendKey(&key, &app->engineVersion, sizeof app->engineVersion);
-    AppendKey(&key, &app->apiVersion, sizeof app->apiVersion);
+    AppendKey(&key, app->engineVersion, sizeof app->engineVersion);
+    AppendKey(&key, app->apiVersion, sizeof app->apiVersion);
   }
   for (std::uint32_t index = 0; index < info.enabledLayerCount; ++index) {
     AppendKey(&key, info.ppEnabledLayerNames[index]);
@@ -3425,7 +3426,8 @@ VKAPI_ATTR VkResult VKAPI_CALL vkQueueSubmit(
       State().etc2.PrepareSubmit(queue, submits->pCommandBuffers,
                                  submits->commandBufferCount);
     } else {
-      std::vector<VkCommandBuffer> command_buffers;
+      static thread_local std::vector<VkCommandBuffer> command_buffers;
+      command_buffers.clear();
       for (std::uint32_t index = 0; index < submit_count; ++index) {
         if (submits[index].commandBufferCount != 0) {
           command_buffers.insert(command_buffers.end(),
@@ -4240,43 +4242,6 @@ VKAPI_ATTR VkResult VKAPI_CALL vkCreateImageView(
   return result;
 }
 
-namespace {
-
-constexpr std::uint32_t kSpirvMagic = 0x07230203u;
-constexpr std::uint32_t kSpirvOpDecorate = 71;
-constexpr std::uint32_t kSpirvOpMemberDecorate = 72;
-constexpr std::uint32_t kSpirvRelaxedPrecision = 0;
-
-bool FullPrecisionSpirv(const std::uint32_t* code, std::size_t words,
-                        std::vector<std::uint32_t>* out) {
-  if (code == nullptr || words < 5 || code[0] != kSpirvMagic) {
-    return false;
-  }
-  out->reserve(words);
-  out->assign(code, code + 5);
-  bool removed = false;
-  for (std::size_t at = 5; at < words;) {
-    const std::uint32_t count = code[at] >> 16;
-    const std::uint32_t opcode = code[at] & 0xffffu;
-    if (count == 0 || count > words - at) {
-      return false;
-    }
-    const bool relaxed = (opcode == kSpirvOpDecorate && count == 3 &&
-                          code[at + 2] == kSpirvRelaxedPrecision) ||
-                         (opcode == kSpirvOpMemberDecorate && count == 4 &&
-                          code[at + 3] == kSpirvRelaxedPrecision);
-    if (relaxed) {
-      removed = true;
-    } else {
-      out->insert(out->end(), code + at, code + at + count);
-    }
-    at += count;
-  }
-  return removed;
-}
-
-}  // namespace
-
 VKAPI_ATTR VkResult VKAPI_CALL vkCreateShaderModule(
     VkDevice device, const VkShaderModuleCreateInfo* create_info,
     const VkAllocationCallbacks* allocator, VkShaderModule* module) {
@@ -4285,16 +4250,7 @@ VKAPI_ATTR VkResult VKAPI_CALL vkCreateShaderModule(
   if (host == nullptr) {
     return VK_ERROR_INITIALIZATION_FAILED;
   }
-  std::vector<std::uint32_t> code;
-  if (create_info == nullptr || create_info->codeSize % 4 != 0 ||
-      !FullPrecisionSpirv(create_info->pCode, create_info->codeSize / 4,
-                          &code)) {
-    return host(device, create_info, allocator, module);
-  }
-  VkShaderModuleCreateInfo info = *create_info;
-  info.codeSize = code.size() * sizeof(std::uint32_t);
-  info.pCode = code.data();
-  return host(device, &info, allocator, module);
+  return host(device, create_info, allocator, module);
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL vkCreateRenderPass(
