@@ -7,12 +7,15 @@
 
 
 
+
+
 <p>
   <img src="win/studio7/studio7.png" width="72" align="right" alt="Studio7 logo">
   <img src="win/blox7/blox7.png" width="72" align="right" alt="Blox7 logo">
 </p>
 
-# Blox7
+# Blox7 
+### origianl project
 
 Roblox ended support for Windows 7 and 8.1 in January 2025. Blox7 gets them playing again by running the Android
 version of Roblox as an ordinary Windows process. There is no emulator or virtual machine involved, and it works on
