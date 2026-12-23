@@ -218,8 +218,8 @@ jobs:
           python win/tools/build.py libc
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-          # Add the 3 missing XP import entries (no leading blank line)
-          Add-Content -Path "win/tools/xp_imports.txt" -Value "kernel32.dll TlsGetValue`nmsvcrt.dll __C_specific_handler signal"
+          # Add the missing XP import entries (no leading blank line)
+          Add-Content -Path "win/tools/xp_imports.txt" -Value "kernel32.dll TlsGetValue IsDBCSLeadByteEx`nmsvcrt.dll __C_specific_handler signal wcstombs"
 
           python win/tools/build.py boot
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
