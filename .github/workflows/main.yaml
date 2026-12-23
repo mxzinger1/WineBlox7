@@ -1,7 +1,6 @@
 name: Build WineBlox7
 
-on:
-    branches: [ main ]
+on: 
   workflow_dispatch:
 
 jobs:
