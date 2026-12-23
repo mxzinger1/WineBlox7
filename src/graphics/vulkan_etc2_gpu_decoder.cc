@@ -148,7 +148,7 @@ struct Slot {
   std::uint64_t serial = 0;
 };
 
-constexpr std::size_t kMaxSlots = 8;
+constexpr std::size_t kMaxSlots = 16;
 constexpr VkDeviceSize kPassBytes = VkDeviceSize{16} << 20;
 constexpr VkDeviceSize kEncodePassBytes = VkDeviceSize{1} << 20;
 constexpr std::uint64_t kSixtyHertzFrameNs = 16666667;
