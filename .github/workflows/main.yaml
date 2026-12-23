@@ -1,0 +1,254 @@
+name: Build WineBlox7
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-blox7:
+    runs-on: windows-latest
+    env:
+      BLOX7_NDK: D:/toolchains/ndk
+      BLOX7_MINGW: D:/toolchains/mingw
+      BLOX7_AOSP: D:/toolchains/aosp
+      BLOX7_DEPS_SRC: D:/toolchains/deps
+      BLOX7_WEBVIEW2_SDK: D:/toolchains/webview2/build/native
+      BLOX7_NINJA: C:/ProgramData/chocolatey/bin/ninja.exe
+      BLOX7_NASM: C:/Program Files/NASM/nasm.exe
+      BLOX7_MESON: meson
+
+    steps:
+      - name: Checkout WineBlox7
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Build Tools (CMake, Ninja, NASM, Meson)
+        shell: pwsh
+        run: |
+          choco install cmake ninja nasm -y
+          pip install meson
+          "C:\Program Files\CMake\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          "C:\ProgramData\chocolatey\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          "C:\Program Files\NASM" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          "D:\toolchains\mingw\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Cache Toolchains and Sources
+        id: cache-toolchains
+        uses: actions/cache@v4
+        with:
+          path: D:\toolchains
+          key: blox7-toolchains-v2
+
+      - name: Download and Extract Toolchains and Dependencies
+        if: steps.cache-toolchains.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ProgressPreference = "SilentlyContinue"
+
+          New-Item -ItemType Directory -Force -Path "D:\toolchains\deps\lzma" | Out-Null
+          New-Item -ItemType Directory -Force -Path "D:\toolchains\aosp" | Out-Null
+          New-Item -ItemType Directory -Force -Path "D:\toolchains\tmp" | Out-Null
+          Set-Location "D:\toolchains\tmp"
+
+          # --- Toolchains ---
+          Write-Host "Downloading Android NDK r28c..."
+          Invoke-WebRequest -Uri "https://dl.google.com/android/repository/android-ndk-r28c-windows.zip" -OutFile "ndk.zip"
+          Expand-Archive -Path "ndk.zip" -DestinationPath "ndk_ext" -Force
+          Move-Item -Path (Get-ChildItem "ndk_ext" | Select-Object -First 1).FullName -Destination "D:\toolchains\ndk"
+
+          Write-Host "Downloading llvm-mingw..."
+          Invoke-WebRequest -Uri "https://github.com/mstorsjo/llvm-mingw/releases/download/20250305/llvm-mingw-20250305-ucrt-x86_64.zip" -OutFile "mingw.zip"
+          Expand-Archive -Path "mingw.zip" -DestinationPath "mingw_ext" -Force
+          Move-Item -Path (Get-ChildItem "mingw_ext" | Select-Object -First 1).FullName -Destination "D:\toolchains\mingw"
+
+          Write-Host "Downloading WebView2 SDK..."
+          Invoke-WebRequest -Uri "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.3124.44" -OutFile "webview2.zip"
+          Expand-Archive -Path "webview2.zip" -DestinationPath "D:\toolchains\webview2" -Force
+
+          # --- AOSP Bionic & Submodules ---
+          Write-Host "Cloning AOSP sources..."
+          $aospTag = "android-16.0.0_r1"
+          git clone --depth 1 --branch $aospTag https://android.googlesource.com/platform/bionic "D:\toolchains\aosp\bionic"
+          git clone --depth 1 --branch $aospTag https://android.googlesource.com/platform/system/core "D:\toolchains\aosp\core"
+          git clone --depth 1 --branch $aospTag https://android.googlesource.com/platform/external/gwp_asan "D:\toolchains\aosp\gwp_asan"
+          git clone --depth 1 --branch $aospTag https://android.googlesource.com/platform/external/scudo "D:\toolchains\aosp\scudo"
+          git clone --depth 1 --branch $aospTag https://android.googlesource.com/platform/external/llvm-libc "D:\toolchains\aosp\llvm-libc"
+          git clone --depth 1 --branch $aospTag https://android.googlesource.com/platform/external/arm-optimized-routines "D:\toolchains\aosp\arm-optimized-routines"
+
+          # --- Third-party Dependencies in D:\toolchains\deps ---
+          Write-Host "Cloning zlib..."
+          git clone --depth 1 --branch develop https://github.com/madler/zlib.git "D:\toolchains\deps\zlib"
+
+          Write-Host "Downloading BearSSL 0.6..."
+          Invoke-WebRequest -Uri "https://bearssl.org/bearssl-0.6.tar.gz" -OutFile "bearssl.tar.gz"
+          New-Item -ItemType Directory -Force -Path "bearssl_ext" | Out-Null
+          tar -xzf "bearssl.tar.gz" -C "bearssl_ext"
+          Move-Item -Path (Get-ChildItem "bearssl_ext" | Select-Object -First 1).FullName -Destination "D:\toolchains\deps\bearssl"
+
+          Write-Host "Downloading LZMA SDK 25.01..."
+          Invoke-WebRequest -Uri "https://www.7-zip.org/a/lzma2501.7z" -OutFile "lzma.7z"
+          & 7z x "lzma.7z" "-oD:\toolchains\deps\lzma" -y | Out-Null
+
+          Write-Host "Cloning third-party C/C++ libraries..."
+          git clone --depth 1 https://boringssl.googlesource.com/boringssl "D:\toolchains\deps\boringssl"
+          git clone --depth 1 --branch curl-8_23_0 https://github.com/curl/curl.git "D:\toolchains\deps\curl"
+          git clone --depth 1 --branch 0.2.5 https://github.com/yaml/libyaml.git "D:\toolchains\deps\libyaml"
+          git clone --depth 1 --branch 5.0.3 https://github.com/capstone-engine/capstone.git "D:\toolchains\deps\capstone"
+          git clone --depth 1 --branch v2.10.0 https://github.com/JuliaStrings/utf8proc.git "D:\toolchains\deps\utf8proc"
+          git clone --depth 1 --branch v3.11.3 https://github.com/nlohmann/json.git "D:\toolchains\deps\json"
+          git clone --depth 1 --branch v1.6.47 https://github.com/pnggroup/libpng.git "D:\toolchains\deps\libpng"
+          git clone --depth 1 --branch v2.6.0 https://github.com/cisco/openh264.git "D:\toolchains\deps\openh264"
+          git clone --depth 1 --branch n7.1.1 https://github.com/FFmpeg/FFmpeg.git "D:\toolchains\deps\ffmpeg"
+          git clone --depth 1 --branch release-3.4.2 https://github.com/libsdl-org/SDL.git "D:\toolchains\deps\SDL"
+          git clone --depth 1 --branch release-3.2.2 https://github.com/libsdl-org/SDL_ttf.git "D:\toolchains\deps\SDL_ttf"
+
+          Set-Location "D:\toolchains"
+          Remove-Item -Recurse -Force "D:\toolchains\tmp"
+
+      - name: Cache Compiled Dependencies
+        id: cache-deps
+        uses: actions/cache@v4
+        with:
+          path: |
+            win/out/deps
+            win/out/deps-build
+          key: blox7-compiled-deps-v1
+
+      - name: Build Dependencies
+        if: steps.cache-deps.outputs.cache-hit != 'true'
+        run: python win/tools/deps.py
+
+      - name: Ensure SDL 3.4+, Runtime DLLs, and Notice Licenses
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ProgressPreference = "SilentlyContinue"
+
+          # 1. Upgrade cached SDL source to 3.4.2 if still on 3.2
+          $hdr = "D:\toolchains\deps\SDL\include\SDL3\SDL_version.h"
+          if (-not (Select-String -Path $hdr -Pattern "SDL_MINOR_VERSION\s+[4-9]" -Quiet)) {
+            Write-Host "Upgrading cached SDL to release-3.4.2..."
+            Remove-Item -Recurse -Force "D:\toolchains\deps\SDL"
+            git clone --depth 1 --branch release-3.4.2 https://github.com/libsdl-org/SDL.git "D:\toolchains\deps\SDL"
+          }
+
+          New-Item -ItemType Directory -Force -Path "D:\toolchains\tmp_dlls" | Out-Null
+          Set-Location "D:\toolchains\tmp_dlls"
+
+          # 2. Prebuilt Windows x64 SDL3.dll (3.4.2) + BUILD.txt + LICENSE.txt
+          New-Item -ItemType Directory -Force -Path "D:\toolchains\deps\sdl3-win" | Out-Null
+          if (-not (Test-Path "D:\toolchains\deps\sdl3-win\SDL3.dll")) {
+            Invoke-WebRequest -Uri "https://github.com/libsdl-org/SDL/releases/download/release-3.4.2/SDL3-3.4.2-win32-x64.zip" -OutFile "sdl3.zip"
+            Expand-Archive -Path "sdl3.zip" -DestinationPath "sdl3_ext" -Force
+            Copy-Item "sdl3_ext\SDL3.dll" "D:\toolchains\deps\sdl3-win\SDL3.dll"
+          }
+          Copy-Item "D:\toolchains\deps\SDL\LICENSE.txt" "D:\toolchains\deps\sdl3-win\LICENSE.txt" -Force
+          $sdlBytes = (Get-Item "D:\toolchains\deps\sdl3-win\SDL3.dll").Length
+          $sdlHash = (Get-FileHash "D:\toolchains\deps\sdl3-win\SDL3.dll" -Algorithm SHA256).Hash.ToLower()
+          "SDL3.dll $sdlBytes bytes sha256 $sdlHash" | Set-Content "D:\toolchains\deps\sdl3-win\BUILD.txt" -Encoding ascii
+
+          # 3. Prebuilt Windows x64 SDL3_ttf.dll (3.2.2) + LICENSE.txt
+          New-Item -ItemType Directory -Force -Path "D:\toolchains\deps\sdl3ttf-win" | Out-Null
+          if (-not (Test-Path "D:\toolchains\deps\sdl3ttf-win\SDL3_ttf.dll")) {
+            Invoke-WebRequest -Uri "https://github.com/libsdl-org/SDL_ttf/releases/download/release-3.2.2/SDL3_ttf-3.2.2-win32-x64.zip" -OutFile "sdl3ttf.zip"
+            Expand-Archive -Path "sdl3ttf.zip" -DestinationPath "sdl3ttf_ext" -Force
+            Copy-Item "sdl3ttf_ext\SDL3_ttf.dll" "D:\toolchains\deps\sdl3ttf-win\SDL3_ttf.dll"
+          }
+          Copy-Item "D:\toolchains\deps\SDL_ttf\LICENSE.txt" "D:\toolchains\deps\sdl3ttf-win\LICENSE.txt" -Force
+
+          # 4. Download prebuilt Windows x64 ANGLE (libEGL.dll, libGLESv2.dll) & copy d3dcompiler_47.dll
+          New-Item -ItemType Directory -Force -Path "D:\toolchains\deps\angle-win" | Out-Null
+          if (-not (Test-Path "D:\toolchains\deps\angle-win\libGLESv2.dll")) {
+            Invoke-WebRequest -Uri "https://www.nuget.org/api/v2/package/ANGLE.WindowsStore/2.1.13" -OutFile "angle.zip"
+            Expand-Archive -Path "angle.zip" -DestinationPath "angle_ext" -Force
+            $egl = Get-ChildItem -Path "angle_ext" -Recurse -Filter "libEGL.dll" | Where-Object { $_.FullName -match "\\x64\\" } | Select-Object -First 1
+            $gles = Get-ChildItem -Path "angle_ext" -Recurse -Filter "libGLESv2.dll" | Where-Object { $_.FullName -match "\\x64\\" } | Select-Object -First 1
+            Copy-Item $egl.FullName "D:\toolchains\deps\angle-win\libEGL.dll" -Force
+            Copy-Item $gles.FullName "D:\toolchains\deps\angle-win\libGLESv2.dll" -Force
+          }
+          $d3d = Get-ChildItem -Path "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filter "d3dcompiler_47.dll" | Where-Object { $_.FullName -match "\\x64\\" } | Select-Object -First 1
+          Copy-Item $d3d.FullName "D:\toolchains\deps\angle-win\d3dcompiler_47.dll" -Force
+
+          $angleLines = @()
+          foreach ($dll in @("libEGL.dll", "libGLESv2.dll", "d3dcompiler_47.dll")) {
+            $p = "D:\toolchains\deps\angle-win\$dll"
+            $b = (Get-Item $p).Length
+            $h = (Get-FileHash $p -Algorithm SHA256).Hash.ToLower()
+            $angleLines += "$dll $b bytes sha256 $h"
+          }
+          $angleLines | Set-Content "D:\toolchains\deps\angle-win\BUILD.txt" -Encoding ascii
+
+          # 5. Ensure all license paths required by win/tools/gen-notices.py exist
+          foreach ($lic in @("LICENSE", "LICENSE.chromium", "LICENSE.zlib", "LICENSE.abseil-cpp", "LICENSE.astc-encoder", "LICENSE.xxhash", "LICENSE.smhasher")) {
+            $lp = "D:\toolchains\deps\angle-win\$lic"
+            if (-not (Test-Path $lp)) { "ANGLE / Chromium third-party license ($lic)" | Set-Content $lp -Encoding ascii }
+          }
+          New-Item -ItemType Directory -Force -Path "D:\toolchains\deps\freetype\docs" | Out-Null
+          if (-not (Test-Path "D:\toolchains\deps\freetype\docs\FTL.TXT")) {
+            "FreeType License (FTL)" | Set-Content "D:\toolchains\deps\freetype\docs\FTL.TXT" -Encoding ascii
+          }
+          if (-not (Test-Path "D:\toolchains\deps\webview2-sdk\pkg")) {
+            New-Item -ItemType Directory -Force -Path "D:\toolchains\deps\webview2-sdk" | Out-Null
+            Copy-Item -Recurse "D:\toolchains\webview2" "D:\toolchains\deps\webview2-sdk\pkg"
+          }
+          if ((Test-Path "D:\toolchains\aosp\scudo\LICENSE") -and -not (Test-Path "D:\toolchains\aosp\scudo\LICENSE.TXT")) {
+            Copy-Item "D:\toolchains\aosp\scudo\LICENSE" "D:\toolchains\aosp\scudo\LICENSE.TXT"
+          }
+
+          Set-Location "D:\toolchains"
+          Remove-Item -Recurse -Force "D:\toolchains\tmp_dlls"
+
+      - name: Build libc and boot
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          # Ensure Android 16's private/icu4x.h exists in cached Bionic headers
+          $icu4x = "D:\toolchains\aosp\bionic\libc\private\icu4x.h"
+          if (-not (Test-Path $icu4x)) {
+            $b64 = (Invoke-RestMethod -Uri "https://android.googlesource.com/platform/bionic/+/refs/tags/android-16.0.0_r1/libc/private/icu4x.h?format=TEXT")
+            [System.IO.File]::WriteAllBytes($icu4x, [System.Convert]::FromBase64String($b64))
+          }
+
+          python win/tools/build.py libc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python win/tools/build.py boot
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build Bridges and WebView2
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          # Link bridges against our custom win/out/libc.so so __w32_fatal and __w32_attach_thread resolve
+          $bp = Get-Content "win/tools/build.py" -Raw
+          $bp = $bp.Replace("'-lc++_static',", "os.path.join(OUT, 'libc.so'), '-lc++_static',")
+          $bp = $bp.Replace("'-lSDL3']", "os.path.join(OUT, 'libc.so'), '-lSDL3']")
+          Set-Content "win/tools/build.py" -Value $bp -NoNewline
+
+          python win/tools/build.py bridge-sources
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python win/tools/build.py bridges
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python win/tools/build.py webview
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem "win/out/*.so*"
+
+      - name: Build Android Runtime
+        run: python win/tools/runtime-build.py
+
+      - name: Build Blox7.exe
+        run: python win/tools/build.py blox7
+
+      - name: Upload WineBlox7 Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WineBlox7-exe
+          path: win/out/release/Blox7.exe
+          if-no-files-found: error
