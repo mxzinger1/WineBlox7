@@ -1738,14 +1738,14 @@ std::string InstanceKey(const VkInstanceCreateInfo& info) {
   if (info.pNext != nullptr || (info.pApplicationInfo != nullptr &&
                                 info.pApplicationInfo->pNext != nullptr)) {
     return key;
-  }
+    }
   AppendKey(&key, &info.flags, sizeof info.flags);
   if (const VkApplicationInfo* app = info.pApplicationInfo) {
     AppendKey(&key, app->pApplicationName);
-    AppendKey(&key, app->applicationVersion, sizeof app->applicationVersion);
+    AppendKey(&key, &app->applicationVersion, sizeof app->applicationVersion);
     AppendKey(&key, app->pEngineName);
-    AppendKey(&key, app->engineVersion, sizeof app->engineVersion);
-    AppendKey(&key, app->apiVersion, sizeof app->apiVersion);
+    AppendKey(&key, &app->engineVersion, sizeof app->engineVersion);
+    AppendKey(&key, &app->apiVersion, sizeof app->apiVersion);
   }
   for (std::uint32_t index = 0; index < info.enabledLayerCount; ++index) {
     AppendKey(&key, info.ppEnabledLayerNames[index]);
