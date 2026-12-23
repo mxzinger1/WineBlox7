@@ -543,24 +543,18 @@ void step_animation() {
 void refresh_info() {
   g.version = roblox_version(g.paths);
   g.vulkan_driver = vulkan_installed();
-  g.direct3d9_held = !direct3d9_held_back(g.paths).empty();
-  g.backend = graphics_backend(g.paths);
-  if (g.os.xp()) g.backend = direct3d9_chosen(g.paths) ? L"Direct3D 9" : L"OpenGL ES";
-  else if (g.backend == L"Vulkan" && !g.vulkan_driver) g.backend = L"OpenGL ES (no Vulkan driver)";
-  else if (g.backend == L"Vulkan" && vulkan_held_back(load_settings(g.paths))) g.backend = L"OpenGL ES (modded driver)";
-  else if (g.backend == L"OpenGL ES") {
-    const Settings saved = load_settings(g.paths);
-    if (saved.angle) g.backend = saved.warp ? kWarpLabel : L"ANGLE (OpenGL ES on Direct3D 11)";
+  g.direct3d9_held = false;
+  const Settings saved = load_settings(g.paths);
+  if (saved.backend == L"d3d11") {
+    g.backend = saved.dxvk_variant == L"doitsujin" ? L"Direct3D 11 (Doitsujin)" : L"Direct3D 11 (Sarek)";
+  } else if (saved.backend == L"direct3d9") {
+    g.backend = L"Direct3D 9 (Sarek)";
+  } else {
+    g.backend = !g.vulkan_driver          ? L"Vulkan (no Vulkan driver)"
+                : vulkan_held_back(saved) ? L"Vulkan (modded driver)"
+                                          : L"Vulkan";
   }
-  if (g.backend != L"Direct3D 9" && direct3d9_chosen(g.paths)) g.backend = L"Direct3D 9 (no DirectX 10 card)";
-  if (g.backend.rfind(L"Direct3D 9", 0) == 0 && g.direct3d9_held) {
-    const Settings saved = load_settings(g.paths), next = without_direct3d9(g.os.xp() ? launch_settings(saved, false) : saved);
-    g.backend = next.backend == L"direct3d9" ? L"Direct3D 9 (failed last time)"
-                : next.warp                  ? L"WARP (Direct3D 9 failed last time)"
-                : next.angle                 ? L"ANGLE (Direct3D 9 failed last time)"
-                                             : L"OpenGL ES (Direct3D 9 failed last time)";
-  }
-  g.waiting_version = g.backend.rfind(L"Direct3D 9", 0) == 0 ? update_state(g.paths).renderer_rejected : std::wstring();
+  g.waiting_version.clear();
 }
 
 size_t index_of(const std::vector<std::wstring>& values, const std::wstring& value) {
