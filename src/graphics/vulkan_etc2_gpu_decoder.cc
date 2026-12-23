@@ -1766,10 +1766,10 @@ bool Etc2GpuDecoder::Copy(VkQueue queue, std::uint32_t family,
       piece.carry_offset = offset;
       used = offset + piece.size;
     }
-    Slot* slot = state.Acquire(family);
+        Slot* slot = state.Acquire(family);
     if (slot == nullptr || !state.ReserveCarry(slot, used) ||
         !state.SubmitCopies(queue, slot, &state.pieces[first], last - first,
-                            DecodesOn(family))) {
+                            false)) {
       state.Drain(submitted);
       return false;
     }
