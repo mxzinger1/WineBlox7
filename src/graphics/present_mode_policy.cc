@@ -144,7 +144,9 @@ std::uint32_t PreferSwapchainMinImageCount(VkPresentModeKHR mode,
                                            std::uint32_t min_images,
                                            std::uint32_t max_images) {
   std::uint32_t count = std::max(requested, min_images);
-  if (mode == VK_PRESENT_MODE_MAILBOX_KHR) {
+  if (mode == VK_PRESENT_MODE_MAILBOX_KHR ||
+      mode == VK_PRESENT_MODE_FIFO_KHR ||
+      mode == VK_PRESENT_MODE_FIFO_RELAXED_KHR) {
     count = std::max(count, 3U);
   }
   if (max_images != 0) {
