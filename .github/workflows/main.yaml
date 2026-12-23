@@ -42,7 +42,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: D:\toolchains
-          key: blox7-toolchains-v2
+          key: blox7-toolchains-v3
 
       - name: Download and Extract Toolchains and Dependencies
         if: steps.cache-toolchains.outputs.cache-hit != 'true'
@@ -63,7 +63,7 @@ jobs:
           Move-Item -Path (Get-ChildItem "ndk_ext" | Select-Object -First 1).FullName -Destination "D:\toolchains\ndk"
 
           Write-Host "Downloading llvm-mingw..."
-          Invoke-WebRequest -Uri "https://github.com/mstorsjo/llvm-mingw/releases/download/20250305/llvm-mingw-20250305-ucrt-x86_64.zip" -OutFile "mingw.zip"
+          Invoke-WebRequest -Uri "https://github.com/mstorsjo/llvm-mingw/releases/download/20250305/llvm-mingw-20250305-msvcrt-x86_64.zip" -OutFile "mingw.zip"
           Expand-Archive -Path "mingw.zip" -DestinationPath "mingw_ext" -Force
           Move-Item -Path (Get-ChildItem "mingw_ext" | Select-Object -First 1).FullName -Destination "D:\toolchains\mingw"
 
