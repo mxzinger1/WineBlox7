@@ -1221,7 +1221,8 @@ std::vector<std::wstring> renderer_labels() {
 void page_graphics(const D2D1_RECT_F& page) {
   const float x = page.left + kMargin, w = page.right - page.left - kMargin * 2, ix = x + 9, iw = w - 18;
   float y = page.top + kMargin;
-  group(rect(x, y, w, 50), L"Renderer");
+  const bool show_dxvk = shows_direct3d9(g.pending);
+  group(rect(x, y, w, show_dxvk ? 76.0f : 50.0f), L"Renderer");
   const size_t renderer = shown_renderer(g.pending);
   const std::vector<size_t> offered = offered_renderers();
   const std::vector<std::wstring> all_labels = renderer_labels();
@@ -1237,7 +1238,16 @@ void page_graphics(const D2D1_RECT_F& page) {
     g.pending.warp = i == kWarpItem;
     mark_dirty();
   });
-  y += 50 + kMargin;
+  if (show_dxvk) {
+    static const std::vector<std::wstring> dxvk_variants = {L"sarek", L"doitsujin"};
+    combo_row(L"DXVK:", ix, y + 42, 64, iw - 64, kDxvkVariant,
+              {L"Sarek (recommended, older GPUs)", L"Doitsujin (upstream DXVK)"},
+              index_of(dxvk_variants, g.pending.dxvk_variant), true, [](size_t i) {
+                g.pending.dxvk_variant = dxvk_variants[i];
+                mark_dirty();
+              });
+  }
+  y += (show_dxvk ? 76.0f : 50.0f) + kMargin;
 
   const std::vector<PresetChoice> presets = preset_choices();
   std::vector<std::wstring> preset_labels;
