@@ -1987,10 +1987,11 @@ EtcCpuPath DetectEtcCpuPath() {
 
 void DecodeEtcJobs(EtcDecodeJob* jobs, std::size_t count,
                    unsigned worker_count) {
-  if (jobs == nullptr) {
+  if (__builtin_expect(jobs == nullptr || count == 0, 0)) {
     return;
   }
-  std::vector<DecodeBand> bands;
+  static thread_local std::vector<DecodeBand> bands;
+  bands.clear();
   std::uint64_t work = 0;
   for (std::size_t index = 0; index < count; ++index) {
     EtcDecodeJob& job = jobs[index];
@@ -2000,13 +2001,13 @@ void DecodeEtcJobs(EtcDecodeJob* jobs, std::size_t count,
                   job.width != 0 && job.height != 0
             : ImageFits(job.format, job.source, job.source_bytes, job.width,
                         job.height, job.destination, job.destination_bytes);
-    if (!job.ok) {
+    if (__builtin_expect(!job.ok, 0)) {
       continue;
     }
     const std::uint32_t blocks_wide =
-        (static_cast<std::uint64_t>(job.width) + 3) / 4;
+        static_cast<std::uint32_t>((static_cast<std::uint64_t>(job.width) + 3) >> 2);
     const std::uint32_t blocks_high =
-        (static_cast<std::uint64_t>(job.height) + 3) / 4;
+        static_cast<std::uint32_t>((static_cast<std::uint64_t>(job.height) + 3) >> 2);
     const std::uint64_t cost = job.rows != nullptr ? kRowsJobCost : 1;
     const std::uint32_t rows_per_band = static_cast<std::uint32_t>(
         std::max<std::uint64_t>(1, kBlocksPerBand / cost / blocks_wide));
