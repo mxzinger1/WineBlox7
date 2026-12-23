@@ -217,6 +217,10 @@ jobs:
 
           python win/tools/build.py libc
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          # Add the 3 missing XP import entries (DLL name + space-separated functions)
+          Add-Content -Path "win/tools/xp_imports.txt" -Value "`nkernel32.dll TlsGetValue`nmsvcrt.dll __C_specific_handler signal"
+
           python win/tools/build.py boot
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
