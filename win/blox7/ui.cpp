@@ -1173,16 +1173,21 @@ float combo_row(const std::wstring& label, float x, float y, float label_width, 
 
 bool old_cards_only() { return !g.vulkan_driver && no_directx10_card(); }
 
-size_t shown_renderer(const Settings& s) {
-  Settings next = launch_settings(s, g.vulkan_driver);
-  if (runs_direct3d9(next)) {
-    if (s.renderer_picked || !g.direct3d9_held) return kDirect3D9Item;
-    next = without_direct3d9(next);
-    if (next.backend == L"direct3d9") return kDirect3D9Item;
-  } else if (uses_vulkan(s.backend) && !vulkan_held_back(s)) {
-    return kVulkanItem;
+void refresh_info() {
+  g.version = roblox_version(g.paths);
+  g.vulkan_driver = vulkan_installed();
+  g.direct3d9_held = false;
+  const Settings saved = load_settings(g.paths);
+  if (saved.backend == L"d3d11") {
+    g.backend = saved.dxvk_variant == L"doitsujin" ? L"Direct3D 11 (Doitsujin)" : L"Direct3D 11 (Sarek)";
+  } else if (saved.backend == L"direct3d9") {
+    g.backend = L"Direct3D 9 (Sarek)";
+  } else {
+    g.backend = !g.vulkan_driver          ? L"Vulkan (no Vulkan driver)"
+                : vulkan_held_back(saved) ? L"Vulkan (modded driver)"
+                                          : L"Vulkan";
   }
-  return !next.angle ? kGlesItem : next.warp ? kWarpItem : kAngleItem;
+  g.waiting_version.clear();
 }
 
 bool shows_direct3d9(const Settings& s) { return shown_renderer(s) == kDirect3D9Item; }
