@@ -28,10 +28,12 @@ namespace {
 
 constexpr VkStructureType kAndroidSurfaceCreateInfo =
     static_cast<VkStructureType>(1000008000);
-constexpr std::uint32_t kMinImages = 2;
+// Triple-buffer floor prevents AcquireImage from stalling behind CaptureCopy.
+constexpr std::uint32_t kMinImages = 3;
 constexpr std::uint32_t kMaxImages = 8;
 constexpr std::uint64_t kRefreshNs = 16666667;
-constexpr std::uint64_t kFenceSliceNs = 100000000;
+// Tighter slice (5ms) so completed frames return to free_images faster.
+constexpr std::uint64_t kFenceSliceNs = 5000000;
 constexpr std::uint64_t kForeverNs = 1ull << 60;
 constexpr VkSurfaceFormatKHR kSurfaceFormats[] = {
     {VK_FORMAT_R8G8B8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR},
@@ -41,6 +43,9 @@ constexpr std::uint32_t kSurfaceFormatCount = 2;
 constexpr VkPipelineStageFlags kPresentSrcStages =
     VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
     VK_PIPELINE_STAGE_TRANSFER_BIT;
+
+// Zero-alloc reusable buffer for BeforeSubmit* semaphore collection.
+thread_local std::vector<VkSemaphore> g_tls_waits;
 
 struct AndroidSurfaceCreateInfo {
   VkStructureType sType;
@@ -151,6 +156,9 @@ struct Chain {
   VkDescriptorPool pool = VK_NULL_HANDLE;
   std::vector<Image> images;
   std::unordered_map<std::uint32_t, Recorded> recorded;
+  // Single-entry cache to skip unordered_map lookup on every QueuePresent.
+  std::uint32_t cached_family = UINT32_MAX;
+  Recorded* cached_recorded = nullptr;
   std::deque<std::uint32_t> free_images;
   std::deque<std::uint32_t> presented;
   bool retired = false;
@@ -282,7 +290,7 @@ bool EnsureConverter(Device& d) {
   return ok;
 }
 
-std::int64_t MonotonicUs() {
+inline std::int64_t MonotonicUs() {
   timespec now{};
   clock_gettime(CLOCK_MONOTONIC, &now);
   return static_cast<std::int64_t>(now.tv_sec) * 1000000 + now.tv_nsec / 1000;
@@ -304,9 +312,9 @@ bool FindMemoryType(const VkPhysicalDeviceMemoryProperties& memory,
   return false;
 }
 
-VkImageMemoryBarrier ImageBarrier(VkImage image, VkImageLayout from,
-                                  VkImageLayout to, VkAccessFlags source,
-                                  VkAccessFlags target) {
+inline VkImageMemoryBarrier ImageBarrier(VkImage image, VkImageLayout from,
+                                         VkImageLayout to, VkAccessFlags source,
+                                         VkAccessFlags target) {
   VkImageMemoryBarrier barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
   barrier.srcAccessMask = source;
   barrier.dstAccessMask = target;
@@ -343,6 +351,8 @@ void DestroyResources(Chain& chain) {
     f.vkDestroyCommandPool(device, recorded.pool, nullptr);
   }
   chain.recorded.clear();
+  chain.cached_family = UINT32_MAX;
+  chain.cached_recorded = nullptr;
   for (Image& image : chain.images) {
     if (image.fence != VK_NULL_HANDLE) {
       f.vkDestroyFence(device, image.fence, nullptr);
@@ -398,7 +408,6 @@ bool CreateConverterResources(Chain& chain,
   }
   const VkDescriptorImageInfo frame{d.sampler, image.view,
                                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-  // Write compute output directly into the host-visible mapped buffer (zero extra GPU copy).
   const VkDescriptorBufferInfo planes{image.buffer, 0, VK_WHOLE_SIZE};
   VkWriteDescriptorSet writes[2] = {{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET},
                                     {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
@@ -566,16 +575,20 @@ void RecordConvert(const Chain& chain, const Image& image,
   const VkImageMemoryBarrier to_present = ImageBarrier(
       image.image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
       VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, 0, 0);
-  f.vkCmdPipelineBarrier(
-      cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-      VK_PIPELINE_STAGE_HOST_BIT | VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0,
-      nullptr, 1, &to_host, 1, &to_present);
+  f.vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                         VK_PIPELINE_STAGE_HOST_BIT, 0, 0, nullptr, 1, &to_host,
+                         1, &to_present);
 }
 
 Recorded* RecordFor(Chain& chain, std::uint32_t family) {
+  if (chain.cached_family == family && chain.cached_recorded != nullptr) {
+    return chain.cached_recorded;
+  }
   if (const auto found = chain.recorded.find(family);
       found != chain.recorded.end()) {
-    return &found->second;
+    chain.cached_family = family;
+    chain.cached_recorded = &found->second;
+    return chain.cached_recorded;
   }
   const Device& d = *chain.device;
   const Functions& f = d.f;
@@ -633,17 +646,20 @@ Recorded* RecordFor(Chain& chain, std::uint32_t family) {
     to_host.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     to_host.buffer = image.buffer;
     to_host.size = VK_WHOLE_SIZE;
-    f.vkCmdPipelineBarrier(
-        cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
-        VK_PIPELINE_STAGE_HOST_BIT | VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0,
-        nullptr, 1, &to_host, 1, &to_present);
+    f.vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                           VK_PIPELINE_STAGE_HOST_BIT, 0, 0, nullptr, 1,
+                           &to_host, 1, &to_present);
     ok = f.vkEndCommandBuffer(cmd) == VK_SUCCESS;
   }
   if (!ok) {
     f.vkDestroyCommandPool(d.handle, recorded.pool, nullptr);
     return nullptr;
   }
-  return &chain.recorded.emplace(family, std::move(recorded)).first->second;
+  Recorded* out =
+      &chain.recorded.emplace(family, std::move(recorded)).first->second;
+  chain.cached_family = family;
+  chain.cached_recorded = out;
+  return out;
 }
 
 void RunWorker(std::shared_ptr<Chain> chain) {
@@ -662,12 +678,12 @@ void RunWorker(std::shared_ptr<Chain> chain) {
     const std::uint32_t index = chain->presented.front();
     Image& image = chain->images[index];
     lock.unlock();
-    VkResult waited =
-        f.vkWaitForFences(device, 1, &image.fence, VK_TRUE, kFenceSliceNs);
+    // Fast non-blocking poll before sleeping on the fence.
+    VkResult waited = f.vkWaitForFences(device, 1, &image.fence, VK_TRUE, 0);
     while (waited == VK_TIMEOUT &&
            !chain->stop.load(std::memory_order_acquire)) {
-      waited = f.vkWaitForFences(device, 1, &image.fence, VK_TRUE,
-                                 kFenceSliceNs);
+      waited =
+          f.vkWaitForFences(device, 1, &image.fence, VK_TRUE, kFenceSliceNs);
     }
     if (waited == VK_SUCCESS) {
       if (!chain->coherent) {
@@ -1176,9 +1192,10 @@ bool VulkanCaptureSwapchains::PresentModes(VkSurfaceKHR surface,
   if (!impl_->FindSurface(surface, nullptr)) {
     return false;
   }
+  // Advertise IMMEDIATE first to encourage zero-VSync presentation.
   static constexpr VkPresentModeKHR kModes[] = {
       VK_PRESENT_MODE_IMMEDIATE_KHR, VK_PRESENT_MODE_MAILBOX_KHR,
-      VK_PRESENT_MODE_FIFO_KHR, VK_PRESENT_MODE_FIFO_RELAXED_KHR};
+      VK_PRESENT_MODE_FIFO_RELAXED_KHR, VK_PRESENT_MODE_FIFO_KHR};
   constexpr std::uint32_t kCount = 4;
   if (count == nullptr) {
     *result = VK_ERROR_INITIALIZATION_FAILED;
@@ -1369,17 +1386,19 @@ bool VulkanCaptureSwapchains::AcquireImage(VkDevice device,
     chain->free_images.pop_front();
     chain->images[*index].state = ImageState::kAcquired;
   }
-  const std::shared_ptr<Device>& owner = chain->device;
-  bool signaled_fence = false;
-  if (fence != VK_NULL_HANDLE && owner->spare_queue != VK_NULL_HANDLE &&
-      owner->spare_queue_mutex != nullptr) {
-    std::lock_guard<std::mutex> lock(*owner->spare_queue_mutex);
-    signaled_fence =
-        owner->f.vkQueueSubmit(owner->spare_queue, 0, nullptr, fence) ==
-        VK_SUCCESS;
+  if (semaphore != VK_NULL_HANDLE || fence != VK_NULL_HANDLE) {
+    const std::shared_ptr<Device>& owner = chain->device;
+    bool signaled_fence = false;
+    if (fence != VK_NULL_HANDLE && owner->spare_queue != VK_NULL_HANDLE &&
+        owner->spare_queue_mutex != nullptr) {
+      std::lock_guard<std::mutex> lock(*owner->spare_queue_mutex);
+      signaled_fence =
+          owner->f.vkQueueSubmit(owner->spare_queue, 0, nullptr, fence) ==
+          VK_SUCCESS;
+    }
+    SignalWithNextSubmit(device, semaphore,
+                         signaled_fence ? VK_NULL_HANDLE : fence);
   }
-  SignalWithNextSubmit(device, semaphore,
-                       signaled_fence ? VK_NULL_HANDLE : fence);
   *result = VK_SUCCESS;
   return true;
 }
@@ -1416,15 +1435,15 @@ VkResult VulkanCaptureSwapchains::BeforeSubmit(VkQueue queue,
   if (impl_->pending_count.load(std::memory_order_acquire) == 0) {
     return VK_SUCCESS;
   }
-  std::vector<VkSemaphore> waits;
+  g_tls_waits.clear();
   for (std::uint32_t index = 0; submits != nullptr && index < submit_count;
        ++index) {
-    waits.insert(waits.end(), submits[index].pWaitSemaphores,
-                 submits[index].pWaitSemaphores +
-                     submits[index].waitSemaphoreCount);
+    g_tls_waits.insert(g_tls_waits.end(), submits[index].pWaitSemaphores,
+                       submits[index].pWaitSemaphores +
+                           submits[index].waitSemaphoreCount);
   }
-  return impl_->SignalPending(queue, waits.data(),
-                              static_cast<std::uint32_t>(waits.size()));
+  return impl_->SignalPending(queue, g_tls_waits.data(),
+                              static_cast<std::uint32_t>(g_tls_waits.size()));
 }
 
 VkResult VulkanCaptureSwapchains::BeforeSubmit2(VkQueue queue,
@@ -1433,16 +1452,16 @@ VkResult VulkanCaptureSwapchains::BeforeSubmit2(VkQueue queue,
   if (impl_->pending_count.load(std::memory_order_acquire) == 0) {
     return VK_SUCCESS;
   }
-  std::vector<VkSemaphore> waits;
+  g_tls_waits.clear();
   for (std::uint32_t index = 0; submits != nullptr && index < submit_count;
        ++index) {
     for (std::uint32_t wait = 0; wait < submits[index].waitSemaphoreInfoCount;
          ++wait) {
-      waits.push_back(submits[index].pWaitSemaphoreInfos[wait].semaphore);
+      g_tls_waits.push_back(submits[index].pWaitSemaphoreInfos[wait].semaphore);
     }
   }
-  return impl_->SignalPending(queue, waits.data(),
-                              static_cast<std::uint32_t>(waits.size()));
+  return impl_->SignalPending(queue, g_tls_waits.data(),
+                              static_cast<std::uint32_t>(g_tls_waits.size()));
 }
 
 VkResult VulkanCaptureSwapchains::BeforeBindSparse(
@@ -1451,15 +1470,15 @@ VkResult VulkanCaptureSwapchains::BeforeBindSparse(
   if (impl_->pending_count.load(std::memory_order_acquire) == 0) {
     return VK_SUCCESS;
   }
-  std::vector<VkSemaphore> waits;
+  g_tls_waits.clear();
   for (std::uint32_t index = 0; bind_info != nullptr && index < bind_info_count;
        ++index) {
-    waits.insert(waits.end(), bind_info[index].pWaitSemaphores,
-                 bind_info[index].pWaitSemaphores +
-                     bind_info[index].waitSemaphoreCount);
+    g_tls_waits.insert(g_tls_waits.end(), bind_info[index].pWaitSemaphores,
+                       bind_info[index].pWaitSemaphores +
+                           bind_info[index].waitSemaphoreCount);
   }
-  return impl_->SignalPending(queue, waits.data(),
-                              static_cast<std::uint32_t>(waits.size()));
+  return impl_->SignalPending(queue, g_tls_waits.data(),
+                              static_cast<std::uint32_t>(g_tls_waits.size()));
 }
 
 bool VulkanCaptureSwapchains::QueuePresent(VkQueue queue,
@@ -1482,7 +1501,6 @@ bool VulkanCaptureSwapchains::QueuePresent(VkQueue queue,
     return false;
   }
 
-  // Stack-allocated stage masks for the common <= 8 wait semaphores case.
   constexpr std::uint32_t kInlineStages = 8;
   std::array<VkPipelineStageFlags, kInlineStages> inline_stages;
   inline_stages.fill(kPresentSrcStages);
@@ -1494,7 +1512,6 @@ bool VulkanCaptureSwapchains::QueuePresent(VkQueue queue,
   }
 
   const std::uint32_t count = present_info->swapchainCount;
-  // Fast path: single capture swapchain (no heap allocations).
   if (count == 1) {
     std::shared_ptr<Chain> chain_ptr;
     std::shared_ptr<Device> device;
@@ -1569,7 +1586,7 @@ bool VulkanCaptureSwapchains::QueuePresent(VkQueue queue,
         chain.surface.ops->queue(chain.surface.window, now);
         chain.presented.push_back(image_index);
       }
-      chain.changed.notify_all();
+      chain.changed.notify_one();
     }
 
     if (present_info->pResults != nullptr) {
@@ -1579,7 +1596,6 @@ bool VulkanCaptureSwapchains::QueuePresent(VkQueue queue,
     return true;
   }
 
-  // General path: multiple swapchains.
   std::vector<std::shared_ptr<Chain>> captured(count);
   std::shared_ptr<Device> device;
   std::uint32_t family = UINT32_MAX;
@@ -1663,7 +1679,7 @@ bool VulkanCaptureSwapchains::QueuePresent(VkQueue queue,
       results[index] = submitted;
       image.state = ImageState::kFree;
       chain.free_images.push_back(image_index);
-      chain.changed.notify_all();
+      chain.changed.notify_one();
       continue;
     }
     holds_signal = more && present_info->waitSemaphoreCount != 0;
@@ -1671,7 +1687,7 @@ bool VulkanCaptureSwapchains::QueuePresent(VkQueue queue,
     image.present_us = now;
     chain.surface.ops->queue(chain.surface.window, now);
     chain.presented.push_back(image_index);
-    chain.changed.notify_all();
+    chain.changed.notify_one();
   }
 
   VkResult overall = VK_SUCCESS;
