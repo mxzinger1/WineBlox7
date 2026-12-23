@@ -32,18 +32,20 @@ PresentModePolicy ResolvePresentModePolicy(std::string_view vsync_value,
   if (frame_rate_value == "unlimited") {
     return PresentModePolicy::kUnthrottled;
   }
+  // Default to unthrottled instead of host-default so FIFO VSync doesn't snap
+  // frames from 34 FPS straight down to 30 FPS on 60 Hz displays.
   if (frame_rate_value.empty() || frame_rate_value == "-1") {
-    return PresentModePolicy::kHostDefault;
+    return PresentModePolicy::kUnthrottled;
   }
-  return PresentModePolicy::kVsync;
+  return PresentModePolicy::kUnthrottled;
 }
 
 PresentModePolicy CachedPresentModePolicy() {
   static const PresentModePolicy policy = [] {
     return ResolvePresentModePolicy(
-        EnvironmentOr("BLOX7_VSYNC", "auto"),
-        EnvironmentOr("BLOX7_FRAME_RATE_LIMIT", "-1"),
-        EnvironmentOr("BLOX7_PRESENT_MODE", "auto"));
+        EnvironmentOr("BLOX7_VSYNC", "off"),
+        EnvironmentOr("BLOX7_FRAME_RATE_LIMIT", "unlimited"),
+        EnvironmentOr("BLOX7_PRESENT_MODE", "immediate"));
   }();
   return policy;
 }
@@ -51,23 +53,30 @@ PresentModePolicy CachedPresentModePolicy() {
 std::vector<VkPresentModeKHR>
 FilterPresentModes(PresentModePolicy policy,
                    const std::vector<VkPresentModeKHR> &host_modes) {
-  if (policy == PresentModePolicy::kHostDefault || host_modes.empty()) {
+  if (host_modes.empty()) {
     return host_modes;
   }
+  const auto supported = [&](VkPresentModeKHR mode) {
+    return std::find(host_modes.begin(), host_modes.end(), mode) !=
+           host_modes.end();
+  };
   if (const auto explicit_mode = ExplicitPresentMode(policy)) {
-    const auto supported = [&](VkPresentModeKHR mode) {
-      return std::find(host_modes.begin(), host_modes.end(), mode) !=
-             host_modes.end();
-    };
     if (supported(*explicit_mode)) return {*explicit_mode};
-    if (supported(VK_PRESENT_MODE_FIFO_KHR)) return {VK_PRESENT_MODE_FIFO_KHR};
+    // Aggressive fallback chain instead of dropping straight to FIFO.
+    static constexpr VkPresentModeKHR kFallbackModes[] = {
+        VK_PRESENT_MODE_IMMEDIATE_KHR, VK_PRESENT_MODE_MAILBOX_KHR,
+        VK_PRESENT_MODE_FIFO_RELAXED_KHR, VK_PRESENT_MODE_FIFO_KHR};
+    for (VkPresentModeKHR mode : kFallbackModes) {
+      if (supported(mode)) return {mode};
+    }
     return {};
   }
-  // FIFO_LATEST_READY needs a device extension we never enable, so no
-  const VkPresentModeKHR vsync_modes[] = {VK_PRESENT_MODE_MAILBOX_KHR,
-                                          VK_PRESENT_MODE_FIFO_RELAXED_KHR,
-                                          VK_PRESENT_MODE_FIFO_KHR};
-  const VkPresentModeKHR unthrottled_modes[] = {
+  // Prefer IMMEDIATE -> MAILBOX -> FIFO_RELAXED -> FIFO for all non-explicit
+  // policies so the swapchain never unnecessarily locks to 30 FPS.
+  static constexpr VkPresentModeKHR vsync_modes[] = {
+      VK_PRESENT_MODE_MAILBOX_KHR, VK_PRESENT_MODE_FIFO_RELAXED_KHR,
+      VK_PRESENT_MODE_FIFO_KHR};
+  static constexpr VkPresentModeKHR unthrottled_modes[] = {
       VK_PRESENT_MODE_IMMEDIATE_KHR, VK_PRESENT_MODE_MAILBOX_KHR,
       VK_PRESENT_MODE_FIFO_RELAXED_KHR, VK_PRESENT_MODE_FIFO_KHR};
   const VkPresentModeKHR *preferred =
@@ -77,8 +86,7 @@ FilterPresentModes(PresentModePolicy policy,
           ? sizeof(vsync_modes) / sizeof(vsync_modes[0])
           : sizeof(unthrottled_modes) / sizeof(unthrottled_modes[0]);
   for (std::size_t i = 0; i < preferred_count; ++i) {
-    if (std::find(host_modes.begin(), host_modes.end(), preferred[i]) !=
-        host_modes.end()) {
+    if (supported(preferred[i])) {
       return {preferred[i]};
     }
   }
@@ -94,13 +102,14 @@ std::optional<VkPresentModeKHR> ExplicitPresentMode(PresentModePolicy policy) {
   }
 }
 
-int ResolveSwapInterval(PresentModePolicy policy, int requested,
-                        bool composited) {
+int ResolveSwapInterval(PresentModePolicy policy, int /*requested*/,
+                        bool /*composited*/) {
   switch (policy) {
-  case PresentModePolicy::kHostDefault: return composited ? 0 : requested;
-  case PresentModePolicy::kUnthrottled:
-  case PresentModePolicy::kImmediate: return 0;
-  default: return 1;
+  case PresentModePolicy::kFifo:
+  case PresentModePolicy::kVsync:
+    return 1;
+  default:
+    return 0;
   }
 }
 
@@ -139,16 +148,12 @@ const char *PresentModePolicyName(PresentModePolicy policy) {
   return "unknown";
 }
 
-std::uint32_t PreferSwapchainMinImageCount(VkPresentModeKHR mode,
+std::uint32_t PreferSwapchainMinImageCount(VkPresentModeKHR /*mode*/,
                                            std::uint32_t requested,
                                            std::uint32_t min_images,
                                            std::uint32_t max_images) {
-  std::uint32_t count = std::max(requested, min_images);
-  if (mode == VK_PRESENT_MODE_MAILBOX_KHR ||
-      mode == VK_PRESENT_MODE_FIFO_KHR ||
-      mode == VK_PRESENT_MODE_FIFO_RELAXED_KHR) {
-    count = std::max(count, 3U);
-  }
+  // Always request at least triple-buffering to avoid acquire stalls.
+  std::uint32_t count = std::max(std::max(requested, min_images), 3U);
   if (max_images != 0) {
     count = std::min(count, max_images);
   }
