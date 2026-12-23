@@ -13,9 +13,11 @@ using std::clamp;
 using std::max;
 using std::min;
 
-int bitCount(uint value) { return __builtin_popcount(value); }
+inline int bitCount(uint value) noexcept { return __builtin_popcount(value); }
 
-int findLSB(uint value) { return value == 0 ? -1 : __builtin_ctz(value); }
+inline int findLSB(uint value) noexcept {
+  return value == 0 ? -1 : __builtin_ctz(value);
+}
 
 #define BC_TABLE(type, name, count) constexpr type name[count] = {
 #define BC_TABLE_END };
@@ -29,7 +31,7 @@ int findLSB(uint value) { return value == 0 ? -1 : __builtin_ctz(value); }
 #undef BC_INOUT_ARRAY
 #undef BC_INOUT
 
-bool IsColor(EtcFormat format) {
+inline bool IsColor(EtcFormat format) noexcept {
   return format == EtcFormat::kEtc2Rgb8 || format == EtcFormat::kEtc2Rgb8A1 ||
          format == EtcFormat::kEtc2Rgba8;
 }
@@ -80,7 +82,7 @@ void EncodeScalarBlocks(EtcFormat format, const std::uint8_t* source,
 
 }  // namespace
 
-std::size_t BcBlockBytes(EtcFormat format) {
+inline std::size_t BcBlockBytes(EtcFormat format) noexcept {
   return format == EtcFormat::kEacR11 || format == EtcFormat::kEacR11Signed
              ? 8
              : 16;
@@ -91,7 +93,7 @@ bool EncodeEtcImageToBc(EtcFormat format, const std::uint8_t* source,
                         std::uint32_t height, std::uint8_t* destination,
                         std::size_t destination_bytes) {
   return EncodeEtcImageToBcBlockRows(format, source, source_bytes, width,
-                                     height, 0, (height + 3) / 4, destination,
+                                     height, 0, (height + 3) >> 2, destination,
                                      destination_bytes);
 }
 
@@ -102,38 +104,58 @@ bool EncodeEtcImageToBcBlockRows(EtcFormat format, const std::uint8_t* source,
                                  std::uint32_t block_row_count,
                                  std::uint8_t* destination,
                                  std::size_t destination_bytes) {
-  if (source == nullptr || destination == nullptr || width == 0 ||
-      height == 0) {
+  if (__builtin_expect(source == nullptr || destination == nullptr ||
+                           width == 0 || height == 0,
+                       0)) {
     return false;
   }
-  const std::uint64_t blocks_wide = (static_cast<std::uint64_t>(width) + 3) / 4;
+  const std::uint64_t blocks_wide =
+      (static_cast<std::uint64_t>(width) + 3) >> 2;
   const std::uint64_t blocks_high =
-      (static_cast<std::uint64_t>(height) + 3) / 4;
+      (static_cast<std::uint64_t>(height) + 3) >> 2;
   const std::size_t etc_bytes = EtcBlockBytes(format);
   const std::size_t bc_bytes = BcBlockBytes(format);
   const std::uint64_t end_block_row =
       static_cast<std::uint64_t>(first_block_row) + block_row_count;
-  if (blocks_wide * blocks_high * etc_bytes > source_bytes ||
-      blocks_wide * blocks_high * bc_bytes > destination_bytes ||
-      end_block_row > blocks_high) {
+  if (__builtin_expect(
+          blocks_wide * blocks_high * etc_bytes > source_bytes ||
+              blocks_wide * blocks_high * bc_bytes > destination_bytes ||
+              end_block_row > blocks_high,
+          0)) {
     return false;
   }
+
+  const bool is_color = IsColor(format);
+  const std::uint32_t tail_w = width & 3u;
+  const std::uint32_t tail_h = height & 3u;
+  const uint full_x_mask = tail_w == 0 ? 0xFu : ((1u << tail_w) - 1u);
+
   for (std::uint64_t by = first_block_row; by < end_block_row; ++by) {
+    const std::uint32_t rows =
+        (by * 4 + 4 <= height || tail_h == 0) ? 4u : tail_h;
+    uint row_full_valid = 0xFFFFu;
+    if (__builtin_expect(rows < 4u, 0)) {
+      row_full_valid = (1u << (rows * 4u)) - 1u;
+    }
+    const std::uint64_t row_base = by * blocks_wide;
+    const std::uint8_t* src_ptr = source + row_base * etc_bytes;
+    std::uint8_t* dst_ptr = destination + row_base * bc_bytes;
+
     for (std::uint64_t bx = 0; bx < blocks_wide; ++bx) {
-      uint valid = 0;
-      for (std::uint32_t y = 0; y < 4 && by * 4 + y < height; ++y) {
-        for (std::uint32_t x = 0; x < 4 && bx * 4 + x < width; ++x) {
-          valid |= 1u << (y * 4 + x);
+      uint valid = row_full_valid;
+      if (__builtin_expect(bx + 1 == blocks_wide && tail_w != 0, 0)) {
+        valid = 0;
+        for (std::uint32_t y = 0; y < rows; ++y) {
+          valid |= full_x_mask << (y * 4u);
         }
       }
-      const std::uint64_t block = by * blocks_wide + bx;
-      if (IsColor(format)) {
-        EncodeColorBlock(format, source + block * etc_bytes, valid,
-                         destination + block * bc_bytes);
+      if (is_color) {
+        EncodeColorBlock(format, src_ptr, valid, dst_ptr);
       } else {
-        EncodeScalarBlocks(format, source + block * etc_bytes, valid,
-                           destination + block * bc_bytes);
+        EncodeScalarBlocks(format, src_ptr, valid, dst_ptr);
       }
+      src_ptr += etc_bytes;
+      dst_ptr += bc_bytes;
     }
   }
   return true;
