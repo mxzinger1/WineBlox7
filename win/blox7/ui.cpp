@@ -151,6 +151,7 @@ enum : int {
 
 enum Control : int {
   kRenderer,
+  kDxvkVariant,
   kQuality,
   kRenderScale,
   kGpu,
