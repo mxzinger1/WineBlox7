@@ -1219,8 +1219,7 @@ std::vector<std::wstring> renderer_labels() {
 void page_graphics(const D2D1_RECT_F& page) {
   const float x = page.left + kMargin, w = page.right - page.left - kMargin * 2, ix = x + 9, iw = w - 18;
   float y = page.top + kMargin;
-  const bool show_dxvk = shows_direct3d9(g.pending);
-  group(rect(x, y, w, show_dxvk ? 76.0f : 50.0f), L"Renderer");
+  group(rect(x, y, w, 76), L"Renderer");
   const size_t renderer = shown_renderer(g.pending);
   const std::vector<size_t> offered = offered_renderers();
   const std::vector<std::wstring> all_labels = renderer_labels();
@@ -1229,23 +1228,30 @@ void page_graphics(const D2D1_RECT_F& page) {
   const size_t shown = static_cast<size_t>(std::find(offered.begin(), offered.end(), renderer) - offered.begin());
   combo_row(L"Use:", ix, y + 16, 64, iw - 64, kRenderer, renderers, shown, offered.size() > 1, [offered](size_t picked) {
     const size_t i = offered[picked];
-    g.pending.backend = i == kVulkanItem ? L"direct-vulkan" : i == kDirect3D9Item ? L"direct3d9" : L"opengl";
+    g.pending.backend = i == kVulkanItem ? L"direct-vulkan" : i == kD3d11Item ? L"d3d11" : L"direct3d9";
+    if (i == kDirect3D9Item) g.pending.dxvk_variant = L"sarek";
     g.pending.vulkan_on_modded_driver = i == kVulkanItem && modded_driver(g.pending.gpu);
     g.pending.renderer_picked = true;
-    g.pending.angle = i == kAngleItem || i == kWarpItem;
-    g.pending.warp = i == kWarpItem;
+    g.pending.angle = false;
+    g.pending.warp = false;
     mark_dirty();
   });
-  if (show_dxvk) {
-    static const std::vector<std::wstring> dxvk_variants = {L"sarek", L"doitsujin"};
-    combo_row(L"DXVK:", ix, y + 42, 64, iw - 64, kDxvkVariant,
-              {L"Sarek (recommended, older GPUs)", L"Doitsujin (upstream DXVK)"},
-              index_of(dxvk_variants, g.pending.dxvk_variant), true, [](size_t i) {
-                g.pending.dxvk_variant = dxvk_variants[i];
-                mark_dirty();
-              });
-  }
-  y += (show_dxvk ? 76.0f : 50.0f) + kMargin;
+
+  const bool is_d3d11 = renderer == kD3d11Item;
+  const bool is_d3d9 = renderer == kDirect3D9Item;
+  const bool dxvk_enabled = is_d3d11 || is_d3d9;
+  const std::vector<std::wstring> dxvk_variants =
+      is_d3d11 ? std::vector<std::wstring>{L"doitsujin", L"sarek"} : std::vector<std::wstring>{L"sarek"};
+  const std::vector<std::wstring> dxvk_labels =
+      is_d3d11 ? std::vector<std::wstring>{L"Doitsujin (upstream DXVK)", L"Sarek (recommended, older GPUs)"}
+               : std::vector<std::wstring>{L"Sarek (recommended, older GPUs)"};
+  const size_t dxvk_index = is_d3d11 && g.pending.dxvk_variant == L"sarek" ? 1 : 0;
+  combo_row(L"DXVK:", ix, y + 42, 64, iw - 64, kDxvkVariant, dxvk_labels, dxvk_index, dxvk_enabled,
+            [dxvk_variants](size_t i) {
+              g.pending.dxvk_variant = dxvk_variants[i];
+              mark_dirty();
+            });
+  y += 76 + kMargin;
 
   const std::vector<PresetChoice> presets = preset_choices();
   std::vector<std::wstring> preset_labels;
@@ -1284,7 +1290,7 @@ void page_graphics(const D2D1_RECT_F& page) {
   }
   static const std::vector<std::wstring> texture_modes = {L"auto", L"uncompressed", L"compressed"};
   combo_row(L"Textures:", ix, y + 68, 64, 120, kTextures, {L"Automatic", L"Uncompressed", L"Compressed"},
-            index_of(texture_modes, g.pending.textures), runs_vulkan(g.pending) || shows_direct3d9(g.pending), [](size_t i) {
+            index_of(texture_modes, g.pending.textures), runs_vulkan(g.pending) || shows_direct3d9(g.pending) || renderer == kD3d11Item, [](size_t i) {
               g.pending.textures = texture_modes[i];
               mark_dirty();
             });
@@ -1307,7 +1313,7 @@ void page_graphics(const D2D1_RECT_F& page) {
     note = L"The card picked earlier is gone, so Roblox picks one.";
   }
   group(rect(x, y, w, note.empty() ? 50 : 72), L"Graphics card");
-  combo_row(L"Use:", ix, y + 16, 64, iw - 64, kGpu, labels, selected, choice && renderer != kWarpItem, [](size_t i) {
+  combo_row(L"Use:", ix, y + 16, 64, iw - 64, kGpu, labels, selected, choice, [](size_t i) {
     g.pending.gpu = i == 0 ? std::wstring() : g.gpus[i - 1].id;
     mark_dirty();
   });
