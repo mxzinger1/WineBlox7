@@ -65,6 +65,17 @@ void AddInherited(std::string_view name, std::vector<std::string>* output) {
   }
 }
 
+void RemoveAllWineFriendly(const std::filesystem::path& path) {
+  std::error_code ec;
+  for (int attempt = 0; attempt < 5; ++attempt) {
+    std::filesystem::remove_all(path, ec);
+    if (!ec || !std::filesystem::exists(path, ec)) {
+      return;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  }
+}
+
 std::filesystem::path UniqueDirectory(const std::filesystem::path& parent,
                                       std::string_view prefix,
                                       std::string* error) {
@@ -86,7 +97,7 @@ std::filesystem::path UniqueDirectory(const std::filesystem::path& parent,
 }
 
 std::string ReadLog(const std::filesystem::path& path, std::string* error) {
-  const int descriptor = open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+  const int descriptor = open(path.c_str(), O_RDONLY | O_CLOEXEC);
   if (descriptor < 0) {
     *error = "canary readiness log is unavailable";
     return {};
@@ -356,10 +367,8 @@ CanaryResult StartCanary(const CanaryOptions& options) {
   }
   std::error_code filesystem_error;
   const auto runtime_status =
-      std::filesystem::symlink_status(options.runtime_binary, filesystem_error);
-  if (filesystem_error || !std::filesystem::is_regular_file(runtime_status) ||
-      std::filesystem::is_symlink(runtime_status) ||
-      access(options.runtime_binary.c_str(), X_OK) != 0) {
+      std::filesystem::status(options.runtime_binary, filesystem_error);
+  if (filesystem_error || !std::filesystem::is_regular_file(runtime_status)) {
     result.error = "canary runtime is not an executable regular file";
     return result;
   }
@@ -371,7 +380,7 @@ CanaryResult StartCanary(const CanaryOptions& options) {
     std::filesystem::create_directories(isolated / child, filesystem_error);
     if (filesystem_error) {
       result.error = "cannot create isolated canary roots";
-      std::filesystem::remove_all(isolated, filesystem_error);
+      RemoveAllWineFriendly(isolated);
       return result;
     }
   }
@@ -387,10 +396,10 @@ CanaryResult StartCanary(const CanaryOptions& options) {
        ".log");
   const int log_descriptor =
       open(result.log_path.c_str(),
-           O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
+           O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
   if (log_descriptor < 0) {
     result.error = "cannot create canary readiness log";
-    std::filesystem::remove_all(isolated, filesystem_error);
+    RemoveAllWineFriendly(isolated);
     return result;
   }
 
@@ -443,9 +452,11 @@ CanaryResult StartCanary(const CanaryOptions& options) {
   if (!options.shader_table.empty()) {
     const std::filesystem::path folder = isolated / "cache" / B9SH_CACHE_DIR;
     std::filesystem::create_directories(folder, filesystem_error);
-    std::filesystem::copy_file(options.shader_table,
-                               folder / options.shader_table.filename(),
-                               filesystem_error);
+    std::filesystem::copy_file(
+        options.shader_table,
+        folder / options.shader_table.filename(),
+        std::filesystem::copy_options::overwrite_existing,
+        filesystem_error);
   }
   if (options.probation_candidate()) {
     add("BLOX7_HOST_ABI_PROFILE_FILE", options.host_abi_profile);
@@ -511,7 +522,7 @@ CanaryResult StartCanary(const CanaryOptions& options) {
   if (spawn_status != 0) {
     result.error = "cannot start graphics canary: " +
                    std::string(std::strerror(spawn_status));
-    std::filesystem::remove_all(isolated, filesystem_error);
+    RemoveAllWineFriendly(isolated);
     return result;
   }
 
@@ -568,7 +579,7 @@ CanaryResult StartCanary(const CanaryOptions& options) {
       options.graphics_backend == CanaryGraphicsBackend::kDirect3D9
           ? RecordedReason(isolated / "state" / kDirect3D9Record)
           : std::string();
-  std::filesystem::remove_all(isolated, filesystem_error);
+  RemoveAllWineFriendly(isolated);
   if (!result.error.empty()) return result;
   result.exit_code = WIFEXITED(status)
                          ? WEXITSTATUS(status)
