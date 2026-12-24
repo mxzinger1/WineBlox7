@@ -954,27 +954,6 @@ std::string PickedGpu() {
   return picked != nullptr ? picked : "";
 }
 
-void StartOnRememberedAngle() {
-  static bool checked = false;
-  if (checked || !StringEquals(WindowsAngleMode(), "auto") ||
-      StringEquals(GetEnvNonEmpty("BLOX7_GRAPHICS_BACKEND"), "direct-vulkan")) {
-    return;
-  }
-  checked = true;
-  std::ifstream file(AngleFallbackFile());
-  std::string picked;
-  std::string renderer;
-  if (!std::getline(file, picked) || !std::getline(file, renderer) ||
-      picked != PickedGpu() || renderer.empty() || !WindowsAngleReady()) {
-    return;
-  }
-  g_remembered_angle = renderer;
-  g_auto_angle_retry_attempted = true;
-  fprintf(stderr,
-          "  [window] the graphics driver had no OpenGL ES 3.0 last time, "
-          "starting on ANGLE\n");
-}
-
 void RememberAngleFallback() {
   const char* renderer = WindowsGlString(0x1F01);
   const std::string drawn = renderer != nullptr ? renderer : "";
