@@ -591,7 +591,10 @@ void ensure_dxvk(const Paths& paths) {
 }
 
 std::wstring install_runtime(const Paths& paths, const Progress& progress) {
-  if (runtime_ready(paths)) return {};
+if (runtime_ready(paths)) {
+  ensure_dxvk(paths);
+  return {};
+}
   HRSRC resource = FindResourceW(nullptr, L"PAYLOAD", MAKEINTRESOURCEW(10));
   HGLOBAL loaded = resource ? LoadResource(nullptr, resource) : nullptr;
   const void* cab = loaded ? LockResource(loaded) : nullptr;
@@ -644,9 +647,10 @@ std::wstring install_runtime(const Paths& paths, const Progress& progress) {
                                                     : L"cannot install the runtime (error " + std::to_wstring(error) + L")";
   }
   remove_tree(partial);
-  if (!problem.empty()) return problem;
-  if (progress) progress(1.0);
-  return {};
+if (!problem.empty()) return problem;
+ensure_dxvk(paths);
+if (progress) progress(1.0);
+return {};
 }
 
 void prepare_data(const Paths& paths) {
