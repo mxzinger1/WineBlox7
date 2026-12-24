@@ -16,6 +16,7 @@
 #include <deque>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -105,33 +106,29 @@ std::filesystem::path UniqueDirectory(const std::filesystem::path& parent,
 }
 
 std::string ReadLog(const std::filesystem::path& path, std::string* error) {
-  const int descriptor = open(path.c_str(), O_RDONLY | O_CLOEXEC);
-  if (descriptor < 0) {
+  std::error_code ec;
+  if (!std::filesystem::is_regular_file(path, ec) || ec) {
     *error = "canary readiness log is unavailable";
     return {};
   }
-  struct stat metadata = {};
-  if (fstat(descriptor, &metadata) != 0 || !S_ISREG(metadata.st_mode) ||
-      metadata.st_size < 0 || metadata.st_size > 64 * 1024 * 1024) {
-    close(descriptor);
+  const auto file_size = std::filesystem::file_size(path, ec);
+  if (ec || file_size > 64ULL * 1024ULL * 1024ULL) {
     *error = "canary readiness log is invalid or excessive";
     return {};
   }
-  std::string contents;
-  contents.reserve(static_cast<std::size_t>(metadata.st_size));
-  std::array<char, 64U * 1024U> buffer{};
-  while (true) {
-    const ssize_t bytes = read(descriptor, buffer.data(), buffer.size());
-    if (bytes == 0) break;
-    if (bytes < 0) {
-      if (errno == EINTR) continue;
-      close(descriptor);
-      *error = "cannot read canary readiness log";
-      return {};
-    }
-    contents.append(buffer.data(), static_cast<std::size_t>(bytes));
+  std::ifstream input(path, std::ios::binary);
+  if (!input.is_open()) {
+    *error = "cannot read canary readiness log";
+    return {};
   }
-  close(descriptor);
+  std::string contents;
+  contents.reserve(static_cast<std::size_t>(file_size));
+  contents.assign(std::istreambuf_iterator<char>(input),
+                  std::istreambuf_iterator<char>());
+  if (input.bad()) {
+    *error = "cannot read canary readiness log";
+    return {};
+  }
   return contents;
 }
 
@@ -383,7 +380,7 @@ CanaryResult StartCanary(const CanaryOptions& options) {
   const std::filesystem::path isolated = UniqueDirectory(
       options.cache_root, ".native-update-canary", &result.error);
   if (!result.error.empty()) return result;
-    for (const std::string_view child :
+  for (const std::string_view child :
        {"home", "data", "cache", "state", "config"}) {
     const std::filesystem::path dir = isolated / child;
     std::filesystem::create_directories(dir, filesystem_error);
@@ -397,7 +394,23 @@ CanaryResult StartCanary(const CanaryOptions& options) {
         dir, std::filesystem::perms::all,
         std::filesystem::perm_options::replace, perm_ec);
   }
-  
+
+  // Pre-create config.yaml with standard C++ ofstream (no POSIX link/rename/O_EXCL)
+  // so Wine/Winlator doesn't fail with EACCES during first-run publish.
+  {
+    const std::filesystem::path canary_config =
+        isolated / "config" / "config.yaml";
+    std::ofstream cfg(canary_config, std::ios::binary | std::ios::trunc);
+    if (!cfg.is_open()) {
+      result.error = "cannot pre-create canary config.yaml";
+      RemoveAllWineFriendly(isolated);
+      return result;
+    }
+    cfg << "version: 1\n";
+    cfg.flush();
+    cfg.close();
+  }
+
   const std::filesystem::path log_directory =
       options.state_root / "logs/update-canary";
   std::filesystem::create_directories(log_directory, filesystem_error);
@@ -408,9 +421,18 @@ CanaryResult StartCanary(const CanaryOptions& options) {
        std::to_string(
            std::chrono::steady_clock::now().time_since_epoch().count()) +
        ".log");
+
+  // Pre-create the log file via std::ofstream before handing an fd to posix_spawn.
+  {
+    std::ofstream touch(result.log_path, std::ios::binary | std::ios::trunc);
+    if (!touch.is_open()) {
+      result.error = "cannot create canary readiness log";
+      RemoveAllWineFriendly(isolated);
+      return result;
+    }
+  }
   const int log_descriptor =
-      open(result.log_path.c_str(),
-           O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+      open(result.log_path.c_str(), O_WRONLY | O_TRUNC | O_CLOEXEC, 0666);
   if (log_descriptor < 0) {
     result.error = "cannot create canary readiness log";
     RemoveAllWineFriendly(isolated);
