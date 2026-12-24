@@ -3452,6 +3452,11 @@ int render_ui(const std::wstring& dir, bool gdi) {
     Tab tab;
     int hot;
     int open;
+    struct DialogShot {
+    const wchar_t* name;
+    Tab tab;
+    int hot;
+    int open;
   } dialogs[] = {{L"settings-graphics", Tab::Graphics, kTabFirst + 1, -1},
                  {L"settings-graphics-open", Tab::Graphics, kPopupFirst + 3, kQuality},
                  {L"settings-graphics-low", Tab::Graphics, kAdvancedButton, -1},
@@ -3459,13 +3464,9 @@ int render_ui(const std::wstring& dir, bool gdi) {
                  {L"settings-graphics-res-open", Tab::Graphics, kPopupFirst + 6, kRenderScale},
                  {L"settings-graphics-renderer-open", Tab::Graphics, kPopupFirst + kDirect3D9Item, kRenderer},
                  {L"settings-graphics-direct3d9", Tab::Graphics, 0, -1},
-                 {L"settings-graphics-direct3d9-missing", Tab::Graphics, kPopupFirst + kGlesItem, kRenderer},
-                 {L"settings-graphics-warp", Tab::Graphics, 0, -1},
-                 {L"settings-graphics-gles", Tab::Graphics, 0, -1},
                  {L"settings-display", Tab::Display, option_id(kFullscreen, 0), -1},
                  {L"settings-effects", Tab::Effects, option_id(kVibrance, 0), -1},
                  {L"settings-effects-direct3d9", Tab::Effects, 0, -1},
-                 {L"settings-effects-gles", Tab::Effects, 0, -1},
                  {L"settings-mods", Tab::Mods, kModsLink, -1},
                  {L"settings-captures", Tab::Captures, kVideosFolder, -1},
                  {L"settings-captures-open", Tab::Captures, kPopupFirst + 1, kCaptureSize},
