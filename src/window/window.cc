@@ -1175,6 +1175,97 @@ bool Init(int width, int height, const char* title) {
       fprintf(stderr, "  [window] SDL Direct3D 9 window failed: %s\n",
               SDL_GetError());
       SDL_QuitSubSystem(SDL_INIT_VIDEO);
+        
+bool Init(int width, int height, const char* title) {
+  if (g_state.initialised) {
+    return true;
+  }
+  const int requested_width = width;
+  const int requested_height = height;
+
+  const Status metadata_status = platform::ConfigureSdlApplicationMetadata();
+  if (!metadata_status.ok()) {
+    std::fprintf(stderr, "  [window] SDL application metadata failed: %s\n",
+                 metadata_status.message().c_str());
+    return false;
+  }
+
+  SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "composition");
+  // sdl eats the activation click and skips clipping until that button comes back up
+  SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
+  SDL_SetHint(SDL_HINT_AUTO_UPDATE_JOYSTICKS, "0");
+  SDL_SetHint(SDL_HINT_POLL_SENTINEL, "0");
+
+  g_state.state_persistence_active =
+      !g_window_state_path.empty() && !WindowStatePersistenceSuppressed();
+  g_state.state_persistence_dirty = false;
+  g_state.state_persistence_change_ticks_ns = 0;
+  g_state.persisted_window = {};
+  g_state.persisted_window.width = width;
+  g_state.persisted_window.height = height;
+  g_state.persisted_window.configured_width = requested_width;
+  g_state.persisted_window.configured_height = requested_height;
+  g_state.persisted_window.has_configured_size = true;
+  g_state.restored_fullscreen_sync_pending = false;
+  if (g_state.state_persistence_active) {
+    const WindowStateLoadResult restored = LoadWindowState(g_window_state_path);
+    if (!restored) {
+      std::fprintf(stderr, "  [window-state] restore ignored: %s\n",
+                   restored.status.message().c_str());
+    } else if (restored.found) {
+      g_state.persisted_window = ReconcileConfiguredSize(
+          restored.state, requested_width, requested_height);
+      width = g_state.persisted_window.width;
+      height = g_state.persisted_window.height;
+      if (RestoredSizeApplies(restored.state, requested_width,
+                              requested_height)) {
+        std::fprintf(stderr,
+                     "  [window-state] restored logical=%dx%d fullscreen=%d "
+                     "maximized=%d position=%s\n",
+                     width, height, restored.state.fullscreen ? 1 : 0,
+                     restored.state.maximized ? 1 : 0,
+                     restored.state.has_position ? "saved" : "compositor");
+      } else {
+        std::fprintf(stderr,
+                     "  [window-state] configured logical=%dx%d replaces "
+                     "saved=%dx%d maximized=%d, starts fullscreen=%d "
+                     "maximized=0 position=%s\n",
+                     width, height, restored.state.width,
+                     restored.state.height,
+                     restored.state.maximized ? 1 : 0,
+                     restored.state.fullscreen ? 1 : 0,
+                     restored.state.has_position ? "saved" : "compositor");
+      }
+      g_state.restored_fullscreen_sync_pending = true;
+    }
+  }
+  g_state.width = width;
+  g_state.height = height;
+  g_state.fullscreen_readiness_requested = false;
+  g_state.fullscreen_readiness_return_requested = false;
+  g_state.fullscreen_readiness_present_baseline = 0;
+  g_fullscreen_request_gate.Reset();
+  g_fullscreen_menu_request_gate.Reset();
+  g_real_swap_count.store(0, std::memory_order_relaxed);
+
+  if (StringEquals(GetEnvNonEmpty("BLOX7_GRAPHICS_BACKEND"), "direct3d9")) {
+    if (!SDL_Init(SDL_INIT_VIDEO)) {
+      fprintf(stderr, "  [window] SDL_Init failed: %s\n", SDL_GetError());
+      return false;
+    }
+    const WindowStartupPresentationPlan presentation =
+        RestoredWindowPresentationPlan();
+    SDL_WindowFlags window_flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN;
+    if (presentation.fullscreen_at_creation) {
+      window_flags |= SDL_WINDOW_FULLSCREEN;
+    }
+    SDL_SetHint(SDL_HINT_WINDOWS_ERASE_BACKGROUND_MODE, "0");
+    g_state.sdl_window = SDL_CreateWindow(title ? title : "Roblox",
+                                          width, height, window_flags);
+    if (g_state.sdl_window == nullptr) {
+      fprintf(stderr, "  [window] SDL Direct3D 9 window failed: %s\n",
+              SDL_GetError());
+      SDL_QuitSubSystem(SDL_INIT_VIDEO);
       return false;
     }
     ApplyWindowIcon(g_state.sdl_window);
@@ -1209,6 +1300,61 @@ bool Init(int width, int height, const char* title) {
     }
     return true;
   }
+
+  // Everything other than explicit direct3d9 goes straight to direct-vulkan.
+  // ANGLE, WARP, and OpenGL ES paths are removed.
+  if (!SDL_Init(SDL_INIT_VIDEO)) {
+    fprintf(stderr, "  [window] SDL_Init failed: %s\n", SDL_GetError());
+    return false;
+  }
+  const WindowStartupPresentationPlan presentation =
+      RestoredWindowPresentationPlan();
+  SDL_WindowFlags window_flags =
+      SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN;
+  if (presentation.fullscreen_at_creation) {
+    window_flags |= SDL_WINDOW_FULLSCREEN;
+  }
+  SDL_SetHint(SDL_HINT_WINDOWS_ERASE_BACKGROUND_MODE, "0");
+  g_state.sdl_window =
+      SDL_CreateWindow(title ? title : "Roblox", width, height, window_flags);
+  if (g_state.sdl_window == nullptr) {
+    fprintf(stderr, "  [window] SDL Vulkan window failed: %s\n",
+            SDL_GetError());
+    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+    return false;
+  }
+  ApplyWindowIcon(g_state.sdl_window);
+  ApplyMinimumWindowSize(g_state.sdl_window);
+  ApplyRestoredWindowPosition();
+  ApplyRestoredWindowMaximization(g_state.sdl_window, presentation);
+  ApplyFullscreenRefreshMode(g_state.sdl_window);
+  g_state.direct_vulkan = true;
+  g_state.initialised = true;
+  ResolveNativeWindowHandle();
+  if (g_state.native_window == nullptr) {
+    g_state.native_window = g_state.sdl_window;
+  }
+  RedrawWholeClientOnResize(g_state.sdl_window);
+  ShowWindowAccordingToStartupMode();
+  fprintf(stderr, "  [window] SDL3 direct Vulkan window created (%dx%d)\n",
+          width, height);
+  if (!g_present_lifecycle.Activate() ||
+      !g_vulkan_surface_recovery_gate.Activate() ||
+      !g_present_progress_gate.Activate() ||
+      !ActivateWindowEventLifecycles()) {
+    g_present_progress_gate.Deactivate();
+    g_vulkan_surface_recovery_gate.Deactivate();
+    g_present_lifecycle.Deactivate();
+    SDL_DestroyWindow(g_state.sdl_window);
+    g_state.sdl_window = nullptr;
+    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+    g_state.native_window = nullptr;
+    g_state.direct_vulkan = false;
+    g_state.initialised = false;
+    return false;
+  }
+  return true;
+}
 
   StartOnRememberedAngle();
   if (!ConfigureGraphicsBackendBeforeSDL()) {
