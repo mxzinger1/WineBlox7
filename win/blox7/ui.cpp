@@ -1193,62 +1193,7 @@ std::vector<std::wstring> renderer_labels() {
           L"Direct3D 11 (DXVK)", L"Direct3D 9 (DXVK)"};
 }
 
-void page_graphics(const D2D1_RECT_F& page) {
-  const float x = page.left + kMargin, w = page.right - page.left - kMargin * 2, ix = x + 9, iw = w - 18;
-  float y = page.top + kMargin;
-  group(rect(x, y, w, 76), L"Renderer");
-  const size_t renderer = shown_renderer(g.pending);
-  const std::vector<size_t> offered = offered_renderers();
-  const std::vector<std::wstring> all_labels = renderer_labels();
-  std::vector<std::wstring> renderers;
-  for (const size_t item : offered) renderers.push_back(all_labels[item]);
-  const size_t shown = static_cast<size_t>(std::find(offered.begin(), offered.end(), renderer) - offered.begin());
-  combo_row(L"Use:", ix, y + 16, 64, iw - 64, kRenderer, renderers, shown, offered.size() > 1, [offered](size_t picked) {
-    const size_t i = offered[picked];
-    g.pending.backend = i == kVulkanItem ? L"direct-vulkan" : i == kD3d11Item ? L"d3d11" : L"direct3d9";
-    if (i == kDirect3D9Item) g.pending.dxvk_variant = L"sarek";
-    g.pending.vulkan_on_modded_driver = i == kVulkanItem && modded_driver(g.pending.gpu);
-    g.pending.renderer_picked = true;
-    g.pending.angle = false;
-    g.pending.warp = false;
-    mark_dirty();
-  });
-
-  const bool is_d3d11 = renderer == kD3d11Item;
-  const bool is_d3d9 = renderer == kDirect3D9Item;
-  const bool dxvk_enabled = is_d3d11 || is_d3d9;
-  const std::vector<std::wstring> dxvk_variants =
-      is_d3d11 ? std::vector<std::wstring>{L"doitsujin", L"sarek"} : std::vector<std::wstring>{L"sarek"};
-  const std::vector<std::wstring> dxvk_labels =
-      is_d3d11 ? std::vector<std::wstring>{L"Doitsujin (upstream DXVK)", L"Sarek (recommended, older GPUs)"}
-               : std::vector<std::wstring>{L"Sarek (recommended, older GPUs)"};
-  const size_t dxvk_index = is_d3d11 && g.pending.dxvk_variant == L"sarek" ? 1 : 0;
-  combo_row(L"DXVK:", ix, y + 42, 64, iw - 64, kDxvkVariant, dxvk_labels, dxvk_index, dxvk_enabled,
-            [dxvk_variants](size_t i) {
-              g.pending.dxvk_variant = dxvk_variants[i];
-              mark_dirty();
-            });
-  y += 76 + kMargin;
-
-  const std::vector<PresetChoice> presets = preset_choices();
-  std::vector<std::wstring> preset_labels;
-  size_t preset = 0;
-  for (size_t i = 0; i < presets.size(); ++i) {
-    preset_labels.push_back(presets[i].label);
-    if (presets[i].id == g.pending.quality) preset = i;
-  }
-  const bool locked = quality_locked(g.pending);
-  const float quality_height = locked ? 124 : 102;
-  group(rect(x, y, w, quality_height), L"Quality");
-  combo_row(L"Preset:", ix, y + 16, 64, 200, kQuality, preset_labels, preset, true, [presets](size_t i) {
-    g.pending.quality = presets[i].id;
-    mark_dirty();
-  });
-  push_button(kAdvancedButton, rect(ix + iw - kButtonWidth, y + 16, kButtonWidth, kButtonHeight), L"Advanced...", true,
-              open_advanced);
-  static const int resolutions[] = {0, -1, 10, 8, 7, 6, 5, 4, 3, 2};
-  const int tenths = effective_resolution(g.pending);
-  Settings automatic = g.pending;
+ g.pending;
   automatic.resolution = 0;
   std::vector<std::wstring> resolution_labels{L"Auto (" + resolution_name(effective_resolution(automatic)) + L")"};
   size_t resolution = 0;
@@ -1260,7 +1205,7 @@ void page_graphics(const D2D1_RECT_F& page) {
     g.pending.resolution = resolutions[i];
     mark_dirty();
   });
-  if (tenths >= 2 && tenths <= 8) {
+
 void page_graphics(const D2D1_RECT_F& page) {
   const float x = page.left + kMargin, w = page.right - page.left - kMargin * 2, ix = x + 9, iw = w - 18;
   float y = page.top + kMargin;
