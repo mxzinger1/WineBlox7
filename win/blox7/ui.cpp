@@ -1206,7 +1206,8 @@ void page_graphics(const D2D1_RECT_F& page) {
   combo_row(L"Use:", ix, y + 16, 64, iw - 64, kRenderer, renderers, shown, offered.size() > 1, [offered](size_t picked) {
     const size_t i = offered[picked];
     g.pending.backend = i == kVulkanItem ? L"direct-vulkan" : i == kD3d11Item ? L"d3d11" : L"direct3d9";
-    if (i == kDirect3D9Item) g.pending.dxvk_variant = L"sarek";
+    if (i == kD3d11Item) g.pending.dxvk_variant = L"doitsujin";
+    else if (i == kDirect3D9Item) g.pending.dxvk_variant = L"sarek";
     g.pending.vulkan_on_modded_driver = i == kVulkanItem && modded_driver(g.pending.gpu);
     g.pending.renderer_picked = true;
     g.pending.angle = false;
