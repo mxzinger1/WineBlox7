@@ -559,6 +559,37 @@ std::wstring runtime_damage(const Paths& paths) {
   return exists(paths.runtime + L"\\" + kComplete) && !has_files(paths.runtime, false) ? kRemoved : std::wstring();
 }
 
+void ensure_dxvk(const Paths& paths) {
+  const std::wstring dxvk_dir = paths.runtime + L"\\DXVK";
+  if (exists(dxvk_dir)) return;
+
+  const std::wstring zip = paths.home + L"\\dxvk.zip";
+  const wchar_t* url = L"https://github.com/mxzinger1/WineBlox7/releases/download/assets/dxvk.zip";
+
+  using UrlDownloadFn = HRESULT(WINAPI*)(LPUNKNOWN, LPCWSTR, LPCWSTR, DWORD, LPBINDSTATUSCALLBACK);
+  HMODULE urlmon = system_library(L"urlmon.dll");
+  const auto download =
+      urlmon ? reinterpret_cast<UrlDownloadFn>(reinterpret_cast<void*>(GetProcAddress(urlmon, "URLDownloadToFileW")))
+             : nullptr;
+  const bool got = download && SUCCEEDED(download(nullptr, url, zip.c_str(), 0, nullptr)) && exists(zip);
+  if (urlmon) FreeLibrary(urlmon);
+  if (!got) return;
+
+  std::wstring cmd = L"powershell.exe -NoProfile -NonInteractive -Command \"Expand-Archive -LiteralPath '" + zip +
+                     L"' -DestinationPath '" + paths.runtime + L"' -Force\"";
+  STARTUPINFOW si{};
+  si.cb = sizeof si;
+  si.dwFlags = STARTF_USESHOWWINDOW;
+  si.wShowWindow = SW_HIDE;
+  PROCESS_INFORMATION pi{};
+  if (CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+    WaitForSingleObject(pi.hProcess, 120000);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+  }
+  DeleteFileW(zip.c_str());
+}
+
 std::wstring install_runtime(const Paths& paths, const Progress& progress) {
   if (runtime_ready(paths)) return {};
   HRSRC resource = FindResourceW(nullptr, L"PAYLOAD", MAKEINTRESOURCEW(10));
