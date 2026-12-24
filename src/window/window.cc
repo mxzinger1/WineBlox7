@@ -736,47 +736,6 @@ void EnableGlProgramCache() {
   }
 }
 
-bool ConfigureGraphicsBackendBeforeSDL() {
-  WarnAboutUnknownWindowsAngleSettings();
-  if (WindowsAngleForced()) {
-    if (!WindowsAngleReady()) {
-      if (g_auto_angle_retry_attempted) {
-        SDL_SetError("ANGLE could not be loaded from the runtime's bin folder");
-      } else {
-        SDL_SetError(
-            "BLOX7_ANGLE=%s needs libEGL.dll, libGLESv2.dll and "
-            "d3dcompiler_47.dll in the runtime's bin folder",
-            WindowsAngleMode());
-      }
-      fprintf(stderr, "  [window] %s\n", SDL_GetError());
-      return false;
-    }
-    SDL_SetHintWithPriority(SDL_HINT_VIDEO_FORCE_EGL, "1", SDL_HINT_OVERRIDE);
-    SDL_SetHintWithPriority(SDL_HINT_OPENGL_ES_DRIVER, "1", SDL_HINT_OVERRIDE);
-    SDL_SetHintWithPriority(SDL_HINT_OPENGL_LIBRARY,
-                            WindowsBinFile("libGLESv2.dll").c_str(),
-                            SDL_HINT_OVERRIDE);
-    SDL_SetHintWithPriority(SDL_HINT_EGL_LIBRARY,
-                            WindowsBinFile("libEGL.dll").c_str(),
-                            SDL_HINT_OVERRIDE);
-    SDL_SetHintWithPriority(SDL_HINT_VIDEO_WIN_D3DCOMPILER,
-                            WindowsBinFile("d3dcompiler_47.dll").c_str(),
-                            SDL_HINT_OVERRIDE);
-  }
-  if (!WindowsAngleOff() && WindowsAngleBundled()) {
-    SDL_SetHintWithPriority(SDL_HINT_VIDEO_EGL_ALLOW_GETDISPLAY_FALLBACK, "0",
-                            SDL_HINT_OVERRIDE);
-  }
-
-  if (WindowTraceEnabled()) {
-    fprintf(stderr, "  [window] graphics backend=%s\n",
-            GetEnvNonEmpty("BLOX7_GRAPHICS_BACKEND")
-                ? GetEnvNonEmpty("BLOX7_GRAPHICS_BACKEND")
-                : "system");
-  }
-  return true;
-}
-
 bool ConfigureGraphicsBackendAfterSDLInit() {
   if (WindowsAngleForced()) {
     if (!SDL_GL_SetAttribute(SDL_GL_EGL_PLATFORM, EGL_PLATFORM_ANGLE_ANGLE_VAL)) {
