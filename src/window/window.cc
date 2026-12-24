@@ -1440,78 +1440,56 @@ bool Init(int width, int height, const char* title) {
     SDL_GL_MakeCurrent(g_state.sdl_window, nullptr);
     SDL_GL_DestroyContext(sdl_context);
     SDL_DestroyWindow(g_state.sdl_window);
-    g_state.sdl_window = nullptr;
-    bool retried_ok = false;
-    if (RetryWithAutoAngleFallback(requested_width, requested_height, title,
-                                   "OpenGL ES version check", &retried_ok)) {
-      return retried_ok;
-    }
-    NoteAngleCannotDraw();
+  if (!SDL_Init(SDL_INIT_VIDEO)) {
+    fprintf(stderr, "  [window] SDL_Init failed: %s\n", SDL_GetError());
+    return false;
+  }
+  const WindowStartupPresentationPlan presentation =
+      RestoredWindowPresentationPlan();
+  SDL_WindowFlags window_flags =
+      SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN;
+  if (presentation.fullscreen_at_creation) {
+    window_flags |= SDL_WINDOW_FULLSCREEN;
+  }
+  SDL_SetHint(SDL_HINT_WINDOWS_ERASE_BACKGROUND_MODE, "0");
+  g_state.sdl_window =
+      SDL_CreateWindow(title ? title : "Roblox", width, height, window_flags);
+  if (g_state.sdl_window == nullptr) {
+    fprintf(stderr, "  [window] SDL Vulkan window failed: %s\n",
+            SDL_GetError());
     SDL_QuitSubSystem(SDL_INIT_VIDEO);
     return false;
   }
-
-  static int win32_egl_display, win32_egl_config;
-  g_state.egl_display = &win32_egl_display;
-  g_state.egl_config = &win32_egl_config;
-  g_state.egl_surface = static_cast<EGLSurface>(g_state.sdl_window);
-  g_state.egl_context = static_cast<EGLContext>(sdl_context);
-
-  fprintf(stderr, "  [window] EGL context and surface initialized via SDL3\n");
-  if (WindowTraceEnabled()) {
-    fprintf(
-        stderr,
-        "  [window] EGL handles display=%p config=%p surface=%p context=%p\n",
-        g_state.egl_display, g_state.egl_config, g_state.egl_surface,
-        g_state.egl_context);
+  ApplyWindowIcon(g_state.sdl_window);
+  ApplyMinimumWindowSize(g_state.sdl_window);
+  ApplyRestoredWindowPosition();
+  ApplyRestoredWindowMaximization(g_state.sdl_window, presentation);
+  ApplyFullscreenRefreshMode(g_state.sdl_window);
+  g_state.direct_vulkan = true;
+  g_state.initialised = true;
+  ResolveNativeWindowHandle();
+  if (g_state.native_window == nullptr) {
+    g_state.native_window = g_state.sdl_window;
   }
-
-  if (graphics::CachedPresentModePolicy() !=
-          graphics::PresentModePolicy::kHostDefault && !SetSwapInterval(1)) {
-    SDL_GL_DestroyContext(sdl_context);
+  RedrawWholeClientOnResize(g_state.sdl_window);
+  ShowWindowAccordingToStartupMode();
+  fprintf(stderr, "  [window] SDL3 direct Vulkan window created (%dx%d)\n",
+          width, height);
+  if (!g_present_lifecycle.Activate() ||
+      !g_vulkan_surface_recovery_gate.Activate() ||
+      !g_present_progress_gate.Activate() ||
+      !ActivateWindowEventLifecycles()) {
+    g_present_progress_gate.Deactivate();
+    g_vulkan_surface_recovery_gate.Deactivate();
+    g_present_lifecycle.Deactivate();
     SDL_DestroyWindow(g_state.sdl_window);
     g_state.sdl_window = nullptr;
-    g_state.egl_display = nullptr;
-    g_state.egl_config = nullptr;
-    g_state.egl_surface = nullptr;
-    g_state.egl_context = nullptr;
-    bool retried_ok = false;
-    if (RetryWithAutoAngleFallback(requested_width, requested_height, title,
-                                   "SDL_GL_SetSwapInterval", &retried_ok)) {
-      return retried_ok;
-    }
     SDL_QuitSubSystem(SDL_INIT_VIDEO);
+    g_state.native_window = nullptr;
+    g_state.direct_vulkan = false;
+    g_state.initialised = false;
     return false;
   }
-  if (g_auto_angle_retry_attempted) {
-    RememberAngleFallback();
-  }
-
-  ResolveNativeWindowHandle();
-
-  SDL_GL_MakeCurrent(g_state.sdl_window, nullptr);
-  if (WindowTraceEnabled()) {
-    fprintf(stderr, "  [window] SDL_GL_MakeCurrent(nullptr) on main thread\n");
-  }
-
-  g_state.initialised = true;
-  if (!g_present_lifecycle.Activate()) {
-    fprintf(stderr, "  [window] host present lifecycle is already active\n");
-    Shutdown();
-    return false;
-  }
-  if (!g_present_progress_gate.Activate()) {
-    fprintf(stderr, "  [window] present progress gate is already active\n");
-    Shutdown();
-    return false;
-  }
-  if (!ActivateWindowEventLifecycles()) {
-    Shutdown();
-    return false;
-  }
-  fprintf(stderr,
-          "  [window] window initialisation complete (context NOT yet "
-          "current, call MakeCurrentOnThread from engine thread)\n");
   return true;
 }
 
