@@ -1734,6 +1734,15 @@ bool show_direct3d9_record(const Paths& paths, DWORD pid, const FILETIME& launch
   return true;
 }
 
+std::wstring find_dxvk_dir(const Paths& paths, const std::wstring& variant) {
+  if (variant != L"sarek" && variant != L"doitsujin") return {};
+  const std::wstring folder = paths.runtime + L"\\DXVK\\" + (variant == L"sarek" ? L"Sarek" : L"Doitsujin");
+  auto has = [](const std::wstring& p) { return GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES; };
+  if (!has(folder + L"\\d3d11.dll") || !has(folder + L"\\dxgi.dll")) return {};
+  if (variant == L"sarek" && !has(folder + L"\\d3d9.dll")) return {};
+  return folder;
+}
+
 void apply_launch_settings(const Paths& paths, bool vulkan_driver) {
   const Settings saved = load_settings(paths);
   const std::wstring pick = fullscreen_pick_path(paths), claimed = pick + L".applying";
@@ -1752,6 +1761,26 @@ void apply_launch_settings(const Paths& paths, bool vulkan_driver) {
   if (!forced && runs_direct3d9(s)) s.backend = L"direct3d9";
   if (!forced && s.backend == L"direct3d9" && !direct3d9_held_back(paths).empty()) s = without_direct3d9(s);
   if (!forced && (s.backend != saved.backend || !kDirect3D9Included || xp)) SetEnvironmentVariableW(L"BLOX7_GRAPHICS_BACKEND", s.backend.c_str());
+    const bool use_dxvk_d3d9 = s.backend == L"direct3d9";
+  const bool use_dxvk_d3d11 = s.backend == L"d3d11";
+  if (use_dxvk_d3d9 || use_dxvk_d3d11) {
+    // D3D9 is strictly Sarek; D3D11 respects s.dxvk_variant ("sarek" or "doitsujin")
+    const std::wstring variant = use_dxvk_d3d9 ? L"sarek" : (s.dxvk_variant == L"doitsujin" ? L"doitsujin" : L"sarek");
+    const std::wstring dxvk_dir = find_dxvk_dir(paths, variant);
+    if (!dxvk_dir.empty()) {
+      SetEnvironmentVariableW(L"BLOX7_DXVK_DIR", dxvk_dir.c_str());
+      SetEnvironmentVariableW(L"WINEDLLOVERRIDES",
+                              variant == L"sarek" ? L"d3d9=n,b;d3d11=n,b;dxgi=n,b" : L"d3d11=n,b;dxgi=n,b");
+      // Route both D3D9 and D3D11 into Vulkan's path
+      SetEnvironmentVariableW(L"BLOX7_GRAPHICS_BACKEND", L"vulkan");
+    } else {
+      SetEnvironmentVariableW(L"BLOX7_DXVK_DIR", nullptr);
+      SetEnvironmentVariableW(L"WINEDLLOVERRIDES", nullptr);
+    }
+  } else {
+    SetEnvironmentVariableW(L"BLOX7_DXVK_DIR", nullptr);
+    SetEnvironmentVariableW(L"WINEDLLOVERRIDES", nullptr);
+  }
   const bool angle_forced = GetEnvironmentVariableW(L"BLOX7_ANGLE", nullptr, 0) > 1;
   if (xp) SetEnvironmentVariableW(L"BLOX7_ANGLE", L"off");
   else if (s.angle && !angle_forced && (s.backend == L"opengl" || s.backend == L"gles"))
