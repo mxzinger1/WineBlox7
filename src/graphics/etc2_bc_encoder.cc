@@ -82,7 +82,7 @@ void EncodeScalarBlocks(EtcFormat format, const std::uint8_t* source,
 
 }  // namespace
 
-inline std::size_t BcBlockBytes(EtcFormat format) noexcept {
+std::size_t BcBlockBytes(EtcFormat format) {
   return format == EtcFormat::kEacR11 || format == EtcFormat::kEacR11Signed
              ? 8
              : 16;
