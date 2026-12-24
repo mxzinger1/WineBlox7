@@ -1193,19 +1193,6 @@ std::vector<std::wstring> renderer_labels() {
           L"Direct3D 11 (DXVK)", L"Direct3D 9 (DXVK)"};
 }
 
- g.pending;
-  automatic.resolution = 0;
-  std::vector<std::wstring> resolution_labels{L"Auto (" + resolution_name(effective_resolution(automatic)) + L")"};
-  size_t resolution = 0;
-  for (size_t i = 1; i < std::size(resolutions); ++i) {
-    resolution_labels.push_back(resolution_name(resolutions[i]));
-    if (resolutions[i] == g.pending.resolution) resolution = i;
-  }
-  combo_row(L"Resolution:", ix, y + 42, 64, 120, kRenderScale, resolution_labels, resolution, true, [](size_t i) {
-    g.pending.resolution = resolutions[i];
-    mark_dirty();
-  });
-
 void page_graphics(const D2D1_RECT_F& page) {
   const float x = page.left + kMargin, w = page.right - page.left - kMargin * 2, ix = x + 9, iw = w - 18;
   float y = page.top + kMargin;
