@@ -1,10 +1,52 @@
 name: Build WineBlox7
 
-on: 
+on:
   workflow_dispatch:
 
 jobs:
+  build-dxvk:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Install DXVK Build Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y meson ninja-build g++-mingw-w64-x86-64 glslang-tools make git
+
+      - name: Cache DXVK Builds
+        id: cache-dxvk
+        uses: actions/cache@v4
+        with:
+          path: dxvk-out
+          key: dxvk-x64-sarek-1.15.0-doitsujin-3.0-v1
+
+      - name: Build DXVK Sarek 1.15.0 (x64)
+        if: steps.cache-dxvk.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --branch v1.15.0 --recurse-submodules https://github.com/pythonlover02/DXVK-Sarek.git dxvk-sarek
+          cd dxvk-sarek
+          make x64
+          mkdir -p ../dxvk-out/sarek
+          cp build/x64/d3d9.dll build/x64/d3d11.dll build/x64/dxgi.dll ../dxvk-out/sarek/
+
+      - name: Build Doitsujin DXVK 3.0 Series (x64)
+        if: steps.cache-dxvk.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --recursive https://github.com/doitsujin/dxvk.git dxvk-doitsujin
+          cd dxvk-doitsujin
+          meson setup --cross-file build-win64.txt --buildtype release --prefix "$PWD/out" build.w64
+          ninja -C build.w64 install
+          mkdir -p ../dxvk-out/doitsujin
+          cp out/bin/d3d11.dll out/bin/dxgi.dll ../dxvk-out/doitsujin/
+
+      - name: Upload DXVK x64 DLLs
+        uses: actions/upload-artifact@v4
+        with:
+          name: dxvk-x64
+          path: dxvk-out
+          if-no-files-found: error
+
   build-blox7:
+    needs: build-dxvk
     runs-on: windows-latest
     env:
       BLOX7_NDK: D:/toolchains/ndk
@@ -204,6 +246,12 @@ jobs:
           Set-Location "D:\toolchains"
           Remove-Item -Recurse -Force "D:\toolchains\tmp_dlls"
 
+      - name: Download Compiled DXVK x64 DLLs
+        uses: actions/download-artifact@v4
+        with:
+          name: dxvk-x64
+          path: runtime/dxvk
+
       - name: Build libc and boot
         shell: pwsh
         run: |
@@ -252,5 +300,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: WineBlox7-exe
-          path: win/out/release/Blox7.exe
+          path: |
+            win/out/release/Blox7.exe
+            runtime/dxvk
           if-no-files-found: error
