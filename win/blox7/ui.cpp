@@ -1187,16 +1187,10 @@ std::vector<size_t> offered_renderers() { return {kVulkanItem, kD3d11Item, kDire
 
 
 std::vector<std::wstring> renderer_labels() {
-  const bool old = !g.os.xp() && old_cards_only();
-  std::wstring trouble = direct3d9_trouble(g.direct3d9, g.pending.gpu);
-  if (trouble.empty() && g.direct3d9_held && !g.pending.renderer_picked) trouble = L"failed last time";
-  std::vector<std::wstring> labels = {!g.vulkan_driver                 ? L"Vulkan (no Vulkan driver found)"
-                                      : modded_driver(g.pending.gpu) ? L"Vulkan (modded driver, may not work)"
-                                                                     : L"Vulkan (recommended, fastest)",
-                                      old ? L"OpenGL ES (no DirectX 10 card)" : L"OpenGL ES",
-                                      old ? L"ANGLE (no DirectX 10 card)" : L"ANGLE (OpenGL ES on Direct3D 11)", kWarpLabel};
-  if (kDirect3D9Included) labels.insert(labels.end() - 1, trouble.empty() ? L"Direct3D 9" : L"Direct3D 9 (" + trouble + L")");
-  return labels;
+  return {!g.vulkan_driver                 ? L"Vulkan (no Vulkan driver found)"
+          : modded_driver(g.pending.gpu) ? L"Vulkan (modded driver, may not work)"
+                                         : L"Vulkan (recommended, fastest)",
+          L"Direct3D 11 (DXVK)", L"Direct3D 9 (DXVK)"};
 }
 
 void page_graphics(const D2D1_RECT_F& page) {
