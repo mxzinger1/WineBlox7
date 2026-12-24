@@ -383,15 +383,21 @@ CanaryResult StartCanary(const CanaryOptions& options) {
   const std::filesystem::path isolated = UniqueDirectory(
       options.cache_root, ".native-update-canary", &result.error);
   if (!result.error.empty()) return result;
-  for (const std::string_view child :
+    for (const std::string_view child :
        {"home", "data", "cache", "state", "config"}) {
-    std::filesystem::create_directories(isolated / child, filesystem_error);
+    const std::filesystem::path dir = isolated / child;
+    std::filesystem::create_directories(dir, filesystem_error);
     if (filesystem_error) {
       result.error = "cannot create isolated canary roots";
       RemoveAllWineFriendly(isolated);
       return result;
     }
+    std::error_code perm_ec;
+    std::filesystem::permissions(
+        dir, std::filesystem::perms::all,
+        std::filesystem::perm_options::replace, perm_ec);
   }
+  
   const std::filesystem::path log_directory =
       options.state_root / "logs/update-canary";
   std::filesystem::create_directories(log_directory, filesystem_error);
