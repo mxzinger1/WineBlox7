@@ -3447,11 +3447,6 @@ int render_ui(const std::wstring& dir, bool gdi) {
       {L"main-webview2-unpacking", {WV2_STATE_UNPACKING, WV2_OK, 0, 0, 209302290, 465116199}},
       {L"main-webview2-ready", {WV2_STATE_DONE, WV2_OK, 0, 0, 0, 0}},
       {L"main-webview2-failed", {WV2_STATE_FAILED, WV2_ERROR_BLOCKED, 0, 0, 0, 0}}};
-  struct DialogShot {
-    const wchar_t* name;
-    Tab tab;
-    int hot;
-    int open;
     struct DialogShot {
     const wchar_t* name;
     Tab tab;
