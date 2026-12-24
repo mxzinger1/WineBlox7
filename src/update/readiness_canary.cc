@@ -85,15 +85,23 @@ std::filesystem::path UniqueDirectory(const std::filesystem::path& parent,
     *error = "cannot create canary parent directory";
     return {};
   }
-  std::string pattern = (parent / (std::string(prefix) + "-XXXXXX")).string();
-  std::vector<char> mutable_pattern(pattern.begin(), pattern.end());
-  mutable_pattern.push_back('\0');
-  char* created = mkdtemp(mutable_pattern.data());
-  if (created == nullptr) {
-    *error = "cannot create isolated canary directory";
-    return {};
+  const auto pid = static_cast<unsigned long long>(getpid());
+  for (int attempt = 0; attempt < 64; ++attempt) {
+    const auto now = static_cast<unsigned long long>(
+        std::chrono::steady_clock::now().time_since_epoch().count());
+    const std::filesystem::path candidate =
+        parent / (std::string(prefix) + "-" + std::to_string(pid) + "-" +
+                  std::to_string(now) + "-" + std::to_string(attempt));
+    std::error_code ec;
+    if (std::filesystem::create_directory(candidate, ec) && !ec) {
+      std::filesystem::permissions(
+          candidate, std::filesystem::perms::all,
+          std::filesystem::perm_options::replace, ec);
+      return candidate;
+    }
   }
-  return created;
+  *error = "cannot create isolated canary directory";
+  return {};
 }
 
 std::string ReadLog(const std::filesystem::path& path, std::string* error) {
