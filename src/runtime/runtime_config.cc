@@ -201,7 +201,7 @@ RuntimeConfig RuntimeConfig::FromEnvironment(const Environment& environment) {
   config.roblox_library_path_ = environment.GetOr(
       "ROBLOX_LIB_PATH", config.roblox_library_path_.string());
   config.graphics_backend_name_ = environment.GetOr(
-      "BLOX7_GRAPHICS_BACKEND", config.graphics_backend_name_);
+      "BLOX7_GRAPHICS_BACKEND", "direct-vulkan");
   config.graphics_backend_ =
       ParseGraphicsBackend(config.graphics_backend_name_);
   if (config.graphics_backend_ == GraphicsBackend::kVulkan) {
@@ -352,17 +352,11 @@ RuntimeConfig RuntimeConfig::FromEnvironment(const Environment& environment) {
 }
 
 GraphicsBackend RuntimeConfig::ParseGraphicsBackend(std::string_view name) {
-  if (name.empty() || name == "auto") {
-    return GraphicsBackend::kAuto;
-  }
-  if (name == "system" || name == "gles" || name == "opengl") {
-    return GraphicsBackend::kSystem;
-  }
-  if (name == "vulkan" || name == "native-vulkan" || name == "direct-vulkan") {
+  if (name.empty() || name == "auto" || name == "vulkan" ||
+      name == "native-vulkan" || name == "direct-vulkan" ||
+      name == "direct3d9" || name == "d3d9" || name == "direct3d11" ||
+      name == "d3d11") {
     return GraphicsBackend::kVulkan;
-  }
-  if (name == "direct3d9") {
-    return GraphicsBackend::kDirect3D9;
   }
   return GraphicsBackend::kUnknown;
 }
