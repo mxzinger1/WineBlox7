@@ -150,7 +150,6 @@ enum : int {
 
 enum Control : int {
   kRenderer,
-  kDxvkVariant,
   kQuality,
   kRenderScale,
   kGpu,
@@ -545,9 +544,8 @@ void refresh_info() {
   g.vulkan_driver = vulkan_installed();
   g.direct3d9_held = false;
   const Settings saved = load_settings(g.paths);
-  if (saved.backend == L"d3d11") {
-    g.backend = saved.dxvk_variant == L"doitsujin" ? L"Direct3D 11 (Doitsujin)" : L"Direct3D 11 (Sarek)";
-  } else if (saved.backend == L"direct3d9") {
+  if (saved.backend == L"d3d11")
+    else if (saved.backend == L"direct3d9") {
     g.backend = L"Direct3D 9 (Sarek)";
   } else {
     g.backend = !g.vulkan_driver          ? L"Vulkan (no Vulkan driver)"
