@@ -571,23 +571,53 @@ void ensure_dxvk(const Paths& paths) {
   const auto download =
       urlmon ? reinterpret_cast<UrlDownloadFn>(reinterpret_cast<void*>(GetProcAddress(urlmon, "URLDownloadToFileW")))
              : nullptr;
-  const bool got = download && SUCCEEDED(download(nullptr, url, zip.c_str(), 0, nullptr)) && exists(zip);
-  if (urlmon) FreeLibrary(urlmon);
-  if (!got) return;
 
-  std::wstring cmd = L"powershell.exe -NoProfile -NonInteractive -Command \"Expand-Archive -LiteralPath '" + zip +
-                     L"' -DestinationPath '" + paths.runtime + L"' -Force\"";
-  STARTUPINFOW si{};
-  si.cb = sizeof si;
-  si.dwFlags = STARTF_USESHOWWINDOW;
-  si.wShowWindow = SW_HIDE;
-  PROCESS_INFORMATION pi{};
-  if (CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+  HRESULT hr = E_FAIL;
+  if (download) {
+    hr = download(nullptr, url, zip.c_str(), 0, nullptr);
+  }
+  if (urlmon) FreeLibrary(urlmon);
+
+  if (FAILED(hr) || !exists(zip)) {
+    wchar_t msg[256];
+    std::swprintf(msg, 256, L"DXVK download failed (HRESULT 0x%08lX)\nURL: %s", static_cast<unsigned long>(hr), url);
+    MessageBoxW(nullptr, msg, L"Blox7 DXVK", MB_OK | MB_ICONERROR);
+    return;
+  }
+
+  // Try tar.exe first (available in modern Windows & some Wine builds), then PowerShell as fallback
+  bool extracted = false;
+  auto run_cmd = [](std::wstring cmd) -> bool {
+    STARTUPINFOW si{};
+    si.cb = sizeof si;
+    si.dwFlags = STARTF_USESHOWWINDOW;
+    si.wShowWindow = SW_HIDE;
+    PROCESS_INFORMATION pi{};
+    if (!CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi))
+      return false;
     WaitForSingleObject(pi.hProcess, 120000);
+    DWORD exit_code = 1;
+    GetExitCodeProcess(pi.hProcess, &exit_code);
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
+    return exit_code == 0;
+  };
+
+  extracted = run_cmd(L"tar.exe -xf \"" + zip + L"\" -C \"" + paths.runtime + L"\"");
+  if (!extracted) {
+    extracted = run_cmd(L"powershell.exe -NoProfile -NonInteractive -Command \"Expand-Archive -LiteralPath '" + zip +
+                        L"' -DestinationPath '" + paths.runtime + L"' -Force\"");
   }
-  DeleteFileW(zip.c_str());
+
+  if (extracted && exists(dxvk_dir)) {
+    DeleteFileW(zip.c_str());
+  } else {
+    wchar_t msg[512];
+    std::swprintf(msg, 512,
+                  L"DXVK downloaded to:\n%s\n\nAuto-extract failed in Wine.\nExtract it manually into:\n%s",
+                  zip.c_str(), paths.runtime.c_str());
+    MessageBoxW(nullptr, msg, L"Blox7 DXVK", MB_OK | MB_ICONWARNING);
+  }
 }
 
 std::wstring install_runtime(const Paths& paths, const Progress& progress) {
