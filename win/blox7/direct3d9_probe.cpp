@@ -44,43 +44,46 @@ std::string direct3d9_adapters(IDirect3D9* d3d) {
 int direct3d9_check() {
   SetErrorMode(GetErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
 
-  const Paths paths = resolve_paths();
-  const std::wstring dxvk_dir = find_dxvk_dir(paths, L"sarek");
-  if (dxvk_dir.empty()) {
-    log_dxvk(paths, L"direct3d9_check: Sarek DXVK folder or d3d9.dll NOT FOUND under " + paths.runtime + L"\\DXVK\\Sarek");
-    std::fprintf(stderr, "  [d3d9] ERROR: Sarek DXVK folder not found under %ls\\DXVK\\Sarek\n", paths.runtime.c_str());
-    return 1;
-  }
-  log_dxvk(paths, L"direct3d9_check: found DXVK dir -> " + dxvk_dir);
-
-  const std::wstring d3d9_path = dxvk_dir + L"\\d3d9.dll";
-  HMODULE d3d9 = LoadLibraryExW(d3d9_path.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+  HMODULE d3d9 = system_library(L"d3d9.dll");
   if (!d3d9) {
-    const DWORD err = GetLastError();
-    log_dxvk(paths, L"direct3d9_check: FAILED to load " + d3d9_path + L" (error " + std::to_wstring(err) + L")");
-    std::fprintf(stderr, "  [d3d9] ERROR: failed to load DXVK d3d9.dll from %ls (error %lu)\n",
-                 d3d9_path.c_str(), static_cast<unsigned long>(err));
+    std::fprintf(stderr, "  [d3d9] ERROR: failed to load system d3d9.dll\n");
     return 1;
   }
-  log_dxvk(paths, L"direct3d9_check: LOADED " + d3d9_path);
 
   using Create = IDirect3D9*(WINAPI*)(UINT);
   const auto create =
       reinterpret_cast<Create>(reinterpret_cast<void*>(GetProcAddress(d3d9, "Direct3DCreate9")));
   if (!create) {
-    log_dxvk(paths, L"direct3d9_check: Direct3DCreate9 NOT FOUND in " + d3d9_path);
-    std::fprintf(stderr, "  [d3d9] ERROR: Direct3DCreate9 not found in %ls\n", d3d9_path.c_str());
+    std::fprintf(stderr, "  [d3d9] ERROR: Direct3DCreate9 not found in d3d9.dll\n");
     return 1;
   }
 
   IDirect3D9* d3d = create(D3D_SDK_VERSION);
   if (!d3d) {
-    log_dxvk(paths, L"direct3d9_check: Direct3DCreate9 returned null");
     std::fprintf(stderr, "  [d3d9] ERROR: Direct3DCreate9 returned null\n");
     return 1;
   }
 
   const std::string text = direct3d9_adapters(d3d);
+  DWORD done = 0;
+  return WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), text.data(), static_cast<DWORD>(text.size()), &done, nullptr) ? 0 : 1;
+}
+
+int direct3d11_check() {
+  SetErrorMode(GetErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+
+  HMODULE d3d11 = system_library(L"d3d11.dll");
+  if (!d3d11) {
+    std::fprintf(stderr, "  [d3d11] ERROR: failed to load system d3d11.dll\n");
+    return 1;
+  }
+
+  if (!GetProcAddress(d3d11, "D3D11CreateDevice")) {
+    std::fprintf(stderr, "  [d3d11] ERROR: D3D11CreateDevice not found in d3d11.dll\n");
+    return 1;
+  }
+
+  const std::string text = "ok\n";
   DWORD done = 0;
   return WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), text.data(), static_cast<DWORD>(text.size()), &done, nullptr) ? 0 : 1;
 }
