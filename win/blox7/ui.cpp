@@ -1194,7 +1194,7 @@ std::vector<std::wstring> renderer_labels() {
 void page_graphics(const D2D1_RECT_F& page) {
   const float x = page.left + kMargin, w = page.right - page.left - kMargin * 2, ix = x + 9, iw = w - 18;
   float y = page.top + kMargin;
-  group(rect(x, y, w, 76), L"Renderer");
+  group(rect(x, y, w, 50), L"Renderer");
   const size_t renderer = shown_renderer(g.pending);
   const std::vector<size_t> offered = offered_renderers();
   const std::vector<std::wstring> all_labels = renderer_labels();
@@ -1204,16 +1204,13 @@ void page_graphics(const D2D1_RECT_F& page) {
   combo_row(L"Use:", ix, y + 16, 64, iw - 64, kRenderer, renderers, shown, offered.size() > 1, [offered](size_t picked) {
     const size_t i = offered[picked];
     g.pending.backend = i == kVulkanItem ? L"direct-vulkan" : i == kD3d11Item ? L"d3d11" : L"direct3d9";
-    if (i == kD3d11Item && g.pending.dxvk_variant != L"sarek" && g.pending.dxvk_variant != L"doitsujin")
-      g.pending.dxvk_variant = L"doitsujin";
-    else if (i == kDirect3D9Item)
-      g.pending.dxvk_variant = L"sarek";
     g.pending.vulkan_on_modded_driver = i == kVulkanItem && modded_driver(g.pending.gpu);
     g.pending.renderer_picked = true;
     g.pending.angle = false;
     g.pending.warp = false;
     mark_dirty();
   });
+  y += 50 + kMargin;
 
   const bool is_d3d11 = renderer == kD3d11Item;
   const bool is_d3d9 = renderer == kDirect3D9Item;
