@@ -1329,7 +1329,6 @@ Settings load_settings(const Paths& paths) {
     s.angle = angle->second == "on" || angle->second == "warp";
     s.warp = angle->second == "warp";
   }
-    s.dxvk_variant = s.backend == L"direct3d9" ? L"sarek" : L"doitsujin";
   if (const auto textures = ini.find("textures");
       textures != ini.end() && (textures->second == "compressed" || textures->second == "uncompressed"))
     s.textures = widen(textures->second);
