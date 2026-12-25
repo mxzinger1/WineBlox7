@@ -50,7 +50,6 @@ struct Settings {
   bool renderer_picked = false;
   bool angle = false;
   bool warp = false;
-  std::wstring dxvk_variant = L"sarek";  // "sarek" (Vk 1.1) or "doitsujin"
   std::wstring textures = L"auto";
   std::wstring frame_rate_limit = L"-1";
   std::wstring vsync = L"auto";
@@ -171,7 +170,6 @@ bool lanczos_too_slow(const std::wstring& gpu, const std::vector<std::wstring>& 
 bool lanczos_too_slow(const std::wstring& gpu);
 bool uses_vulkan(const std::wstring& backend);
 bool vulkan_held_back(const Settings& settings);
-std::wstring find_dxvk_dir(const Paths& paths, const std::wstring& variant);
 void apply_launch_settings(const Paths& paths, bool vulkan_driver = vulkan_installed());
 void refresh_join_links(const Paths& paths);
 void refresh_roblox_shortcut(const Paths& paths);
