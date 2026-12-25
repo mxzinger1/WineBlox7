@@ -45,17 +45,21 @@ int direct3d9_check() {
   SetErrorMode(GetErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
 
   const Paths paths = resolve_paths();
-  const std::wstring dxvk_dir = find_dxvk_dir(paths, L"sarek");
-  const std::wstring dxvk_d3d9 =
-      dxvk_dir.empty() ? paths.runtime + L"\\DXVK\\d3d9.dll" : dxvk_dir + L"\\d3d9.dll";
+const std::wstring dxvk_dir = find_dxvk_dir(paths, L"sarek");
+if (dxvk_dir.empty()) {
+  log_dxvk(paths, L"direct3d9_check: Sarek DXVK folder or d3d9.dll NOT FOUND under " + paths.runtime + L"\\DXVK\\Sarek");
+  return 1;
+}
+log_dxvk(paths, L"direct3d9_check: found DXVK dir -> " + dxvk_dir);
 
-  HMODULE library = LoadLibraryExW(dxvk_d3d9.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
-  if (!library) {
-    const DWORD err = GetLastError();
-    std::fprintf(stderr, "  [d3d9] ERROR: failed to load DXVK d3d9.dll from %ls (error %lu)\n",
-                 dxvk_d3d9.c_str(), static_cast<unsigned long>(err));
-    return 1;
-  }
+const std::wstring d3d9_path = dxvk_dir + L"\\d3d9.dll";
+HMODULE d3d9 = LoadLibraryExW(d3d9_path.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+if (!d3d9) {
+  log_dxvk(paths, L"direct3d9_check: FAILED to load " + d3d9_path + L" (error " + std::to_wstring(GetLastError()) + L")");
+  return 1;
+}
+log_dxvk(paths, L"direct3d9_check: LOADED " + d3d9_path);
+
 
   using Create = IDirect3D9*(WINAPI*)(UINT);
   const auto create =
