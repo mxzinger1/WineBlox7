@@ -40,7 +40,10 @@ int direct3d9_check() {
   SetErrorMode(GetErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
 
   const Paths paths = resolve_paths();
-  const std::wstring dxvk_d3d9 = paths.runtime + L"\\DXVK\\d3d9.dll";
+  const std::wstring dxvk_dir = find_dxvk_dir(paths, L"sarek");
+  const std::wstring dxvk_d3d9 =
+      dxvk_dir.empty() ? paths.runtime + L"\\DXVK\\d3d9.dll" : dxvk_dir + L"\\d3d9.dll";
+
   HMODULE library = LoadLibraryExW(dxvk_d3d9.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
   if (!library) {
     const DWORD err = GetLastError();
@@ -66,6 +69,54 @@ int direct3d9_check() {
   const std::string text = direct3d9_adapters(d3d);
   DWORD done = 0;
   return WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), text.data(), static_cast<DWORD>(text.size()), &done, nullptr) ? 0 : 1;
+}
+
+std::vector<Direct3D9Adapter> parse_direct3d9_adapters(const std::string& text) {
+  std::vector<Direct3D9Adapter> adapters;
+  size_t at = 0;
+  while (at < text.size()) {
+    const size_t end = std::min(text.find('\n', at), text.size());
+    const std::string line = text.substr(at, end - at);
+    at = end + 1;
+    Direct3D9Adapter adapter;
+    char features[16] = "";
+    if (std::sscanf(line.c_str(), "%4x:%4x %15s", &adapter.vendor, &adapter.device, features) != 3) continue;
+    adapter.driver = features[0] != '-';
+    if (adapter.driver) adapter.features = static_cast<uint32_t>(std::strtoul(features, nullptr, 16));
+    adapters.push_back(adapter);
+  }
+  return adapters;
+}
+
+Direct3D9Support direct3d9_support(const std::wstring& exe) {
+  Direct3D9Support support;
+  SECURITY_ATTRIBUTES inherited{sizeof inherited, nullptr, TRUE};
+  HANDLE answer = nullptr, output = nullptr;
+  if (!CreatePipe(&answer, &output, &inherited, 0)) return support;
+  SetHandleInformation(answer, HANDLE_FLAG_INHERIT, 0);
+  STARTUPINFOW startup{};
+  startup.cb = sizeof startup;
+  startup.dwFlags = STARTF_USESTDHANDLES | STARTF_FORCEOFFFEEDBACK;
+  startup.hStdOutput = output;
+  PROCESS_INFORMATION process{};
+  std::wstring command = L"\"" + exe + L"\" --d3d9-check";
+  support.asked = CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr,
+                                 &startup, &process);
+  CloseHandle(output);
+  if (support.asked) {
+    DWORD code = 1, waiting = 0, got = 0;
+    if (WaitForSingleObject(process.hProcess, kPatienceMs) == WAIT_OBJECT_0) GetExitCodeProcess(process.hProcess, &code);
+    else TerminateProcess(process.hProcess, 1);
+    support.answered = code == 0;
+    if (PeekNamedPipe(answer, nullptr, 0, nullptr, &waiting, nullptr) && waiting) {
+      std::string text(waiting, '\0');
+      if (ReadFile(answer, text.data(), waiting, &got, nullptr)) support.adapters = parse_direct3d9_adapters(text.substr(0, got));
+    }
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+  }
+  CloseHandle(answer);
+  return support;
 }
 
 std::wstring direct3d9_trouble(const Direct3D9Support& support, const std::wstring& gpu) {
