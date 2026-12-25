@@ -20,6 +20,7 @@ __declspec(dllexport) extern int AmdPowerXpressRequestHighPerformance;
 namespace blox7 {
 
 struct Paths {
+std::wstring find_dxvk_dir(const Paths& paths, const std::wstring& variant);
   std::wstring exe;
   std::wstring home;
   std::wstring runtime;
