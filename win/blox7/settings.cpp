@@ -1329,10 +1329,6 @@ Settings load_settings(const Paths& paths) {
     s.angle = angle->second == "on" || angle->second == "warp";
     s.warp = angle->second == "warp";
   }
-  if (const auto dxvk = ini.find("dxvk_variant");
-      dxvk != ini.end() && (dxvk->second == "sarek" || dxvk->second == "doitsujin"))
-    s.dxvk_variant = widen(dxvk->second);
-  else
     s.dxvk_variant = s.backend == L"direct3d9" ? L"sarek" : L"doitsujin";
   if (const auto textures = ini.find("textures");
       textures != ini.end() && (textures->second == "compressed" || textures->second == "uncompressed"))
@@ -1454,7 +1450,6 @@ std::wstring save_settings(const Paths& paths, const Settings& s) {
   ini["vulkan_on_modded_driver"] = s.vulkan_on_modded_driver ? "on" : "";
   if (s.renderer_picked) forget_direct3d9_failure(&ini);
   ini["angle"] = !s.angle ? "" : s.warp ? "warp" : "on";
-  ini["dxvk_variant"] = s.dxvk_variant == L"doitsujin" ? "doitsujin" : "sarek";
   ini["textures"] = s.textures == L"auto" ? "" : narrow(s.textures);
   ini["refresh_rate"] = s.refresh_rate > 0 ? std::to_string(s.refresh_rate) : "";
   ini["render_scale"] = "";
