@@ -1752,6 +1752,7 @@ void apply_launch_settings(const Paths& paths, bool vulkan_driver) {
   request_gpu(s.gpu);
   const bool forced = backend_forced();
   if (!forced && runs_direct3d9(s)) s.backend = L"direct3d9";
+  else if (!forced && runs_d3d11(s)) s.backend = L"d3d11";
   if (!forced && s.backend == L"direct3d9" && !direct3d9_held_back(paths).empty()) s = without_direct3d9(s);
   if (!forced && (s.backend != saved.backend || !kDirect3D9Included || xp)) SetEnvironmentVariableW(L"BLOX7_GRAPHICS_BACKEND", s.backend.c_str());
   const bool angle_forced = GetEnvironmentVariableW(L"BLOX7_ANGLE", nullptr, 0) > 1;
