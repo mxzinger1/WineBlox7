@@ -20,7 +20,6 @@ __declspec(dllexport) extern int AmdPowerXpressRequestHighPerformance;
 namespace blox7 {
 
 struct Paths {
-std::wstring find_dxvk_dir(const Paths& paths, const std::wstring& variant);
   std::wstring exe;
   std::wstring home;
   std::wstring runtime;
@@ -172,6 +171,7 @@ bool lanczos_too_slow(const std::wstring& gpu, const std::vector<std::wstring>& 
 bool lanczos_too_slow(const std::wstring& gpu);
 bool uses_vulkan(const std::wstring& backend);
 bool vulkan_held_back(const Settings& settings);
+std::wstring find_dxvk_dir(const Paths& paths, const std::wstring& variant);
 void apply_launch_settings(const Paths& paths, bool vulkan_driver = vulkan_installed());
 void refresh_join_links(const Paths& paths);
 void refresh_roblox_shortcut(const Paths& paths);
