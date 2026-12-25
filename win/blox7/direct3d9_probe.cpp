@@ -18,6 +18,11 @@ std::string card_id(unsigned long vendor, unsigned long device) {
   return id;
 }
 
+void log_dxvk(const Paths& paths, const std::wstring& message) {
+  const std::wstring log = newest_session_log(paths);
+  if (!log.empty()) append_line(log, L"[dxvk] " + message);
+}
+
 }  // namespace
 
 std::string direct3d9_adapters(IDirect3D9* d3d) {
@@ -36,41 +41,41 @@ std::string direct3d9_adapters(IDirect3D9* d3d) {
   return text;
 }
 
-static void log_dxvk(const Paths& paths, const std::wstring& message) {
-  const std::wstring log = newest_session_log(paths);
-  if (!log.empty()) append_line(log, L"[dxvk] " + message);
-}
-
 int direct3d9_check() {
   SetErrorMode(GetErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
 
   const Paths paths = resolve_paths();
-const std::wstring dxvk_dir = find_dxvk_dir(paths, L"sarek");
-if (dxvk_dir.empty()) {
-  log_dxvk(paths, L"direct3d9_check: Sarek DXVK folder or d3d9.dll NOT FOUND under " + paths.runtime + L"\\DXVK\\Sarek");
-  return 1;
-}
-log_dxvk(paths, L"direct3d9_check: found DXVK dir -> " + dxvk_dir);
+  const std::wstring dxvk_dir = find_dxvk_dir(paths, L"sarek");
+  if (dxvk_dir.empty()) {
+    log_dxvk(paths, L"direct3d9_check: Sarek DXVK folder or d3d9.dll NOT FOUND under " + paths.runtime + L"\\DXVK\\Sarek");
+    std::fprintf(stderr, "  [d3d9] ERROR: Sarek DXVK folder not found under %ls\\DXVK\\Sarek\n", paths.runtime.c_str());
+    return 1;
+  }
+  log_dxvk(paths, L"direct3d9_check: found DXVK dir -> " + dxvk_dir);
 
-const std::wstring d3d9_path = dxvk_dir + L"\\d3d9.dll";
-HMODULE d3d9 = LoadLibraryExW(d3d9_path.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
-if (!d3d9) {
-  log_dxvk(paths, L"direct3d9_check: FAILED to load " + d3d9_path + L" (error " + std::to_wstring(GetLastError()) + L")");
-  return 1;
-}
-log_dxvk(paths, L"direct3d9_check: LOADED " + d3d9_path);
-
+  const std::wstring d3d9_path = dxvk_dir + L"\\d3d9.dll";
+  HMODULE d3d9 = LoadLibraryExW(d3d9_path.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+  if (!d3d9) {
+    const DWORD err = GetLastError();
+    log_dxvk(paths, L"direct3d9_check: FAILED to load " + d3d9_path + L" (error " + std::to_wstring(err) + L")");
+    std::fprintf(stderr, "  [d3d9] ERROR: failed to load DXVK d3d9.dll from %ls (error %lu)\n",
+                 d3d9_path.c_str(), static_cast<unsigned long>(err));
+    return 1;
+  }
+  log_dxvk(paths, L"direct3d9_check: LOADED " + d3d9_path);
 
   using Create = IDirect3D9*(WINAPI*)(UINT);
   const auto create =
-      reinterpret_cast<Create>(reinterpret_cast<void*>(GetProcAddress(library, "Direct3DCreate9")));
+      reinterpret_cast<Create>(reinterpret_cast<void*>(GetProcAddress(d3d9, "Direct3DCreate9")));
   if (!create) {
-    std::fprintf(stderr, "  [d3d9] ERROR: Direct3DCreate9 not found in %ls\n", dxvk_d3d9.c_str());
+    log_dxvk(paths, L"direct3d9_check: Direct3DCreate9 NOT FOUND in " + d3d9_path);
+    std::fprintf(stderr, "  [d3d9] ERROR: Direct3DCreate9 not found in %ls\n", d3d9_path.c_str());
     return 1;
   }
 
   IDirect3D9* d3d = create(D3D_SDK_VERSION);
   if (!d3d) {
+    log_dxvk(paths, L"direct3d9_check: Direct3DCreate9 returned null");
     std::fprintf(stderr, "  [d3d9] ERROR: Direct3DCreate9 returned null\n");
     return 1;
   }
