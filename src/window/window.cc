@@ -1509,81 +1509,134 @@ bool Init(int width, int height, const char* title) {
   ApplyRestoredWindowPosition();
   ApplyRestoredWindowMaximization(g_state.sdl_window, presentation);
   ApplyFullscreenRefreshMode(g_state.sdl_window);
-  fprintf(stderr, "  [window] SDL3 window created (%dx%d)\n", width, height);
-  ShowWindowAccordingToStartupMode();
 
-  SDL_GLContext sdl_context = SDL_GL_CreateContext(g_state.sdl_window);
-  if (!sdl_context) {
-    fprintf(stderr,
-            "  [window] OpenGL ES 3.0 context required; "
-            "SDL_GL_CreateContext failed: %s\n",
-            SDL_GetError());
-    SDL_DestroyWindow(g_state.sdl_window);
-    g_state.sdl_window = nullptr;
-    bool retried_ok = false;
-    if (RetryWithAutoAngleFallback(requested_width, requested_height, title,
-                                   "SDL_GL_CreateContext", &retried_ok)) {
-      return retried_ok;
-    }
-    NoteAngleCannotDraw();
-    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+bool Init(int width, int height, const char* title) {
+  if (g_state.initialised) {
+    return true;
+  }
+  const int requested_width = width;
+  const int requested_height = height;
+
+  const Status metadata_status = platform::ConfigureSdlApplicationMetadata();
+  if (!metadata_status.ok()) {
+    std::fprintf(stderr, "  [window] SDL application metadata failed: %s\n",
+                 metadata_status.message().c_str());
     return false;
   }
 
-  if (!SDL_GL_MakeCurrent(g_state.sdl_window, sdl_context)) {
-    fprintf(stderr, "  [window] SDL_GL_MakeCurrent failed: %s\n",
-            SDL_GetError());
-    SDL_GL_DestroyContext(sdl_context);
-    SDL_DestroyWindow(g_state.sdl_window);
-    g_state.sdl_window = nullptr;
-    bool retried_ok = false;
-    if (RetryWithAutoAngleFallback(requested_width, requested_height, title,
-                                   "SDL_GL_MakeCurrent", &retried_ok)) {
-      return retried_ok;
+  SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "composition");
+  // sdl eats the activation click and skips clipping until that button comes back up
+  SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
+  SDL_SetHint(SDL_HINT_AUTO_UPDATE_JOYSTICKS, "0");
+  SDL_SetHint(SDL_HINT_POLL_SENTINEL, "0");
+
+  g_state.state_persistence_active =
+      !g_window_state_path.empty() && !WindowStatePersistenceSuppressed();
+  g_state.state_persistence_dirty = false;
+  g_state.state_persistence_change_ticks_ns = 0;
+  g_state.persisted_window = {};
+  g_state.persisted_window.width = width;
+  g_state.persisted_window.height = height;
+  g_state.persisted_window.configured_width = requested_width;
+  g_state.persisted_window.configured_height = requested_height;
+  g_state.persisted_window.has_configured_size = true;
+  g_state.restored_fullscreen_sync_pending = false;
+  if (g_state.state_persistence_active) {
+    const WindowStateLoadResult restored = LoadWindowState(g_window_state_path);
+    if (!restored) {
+      std::fprintf(stderr, "  [window-state] restore ignored: %s\n",
+                   restored.status.message().c_str());
+    } else if (restored.found) {
+      g_state.persisted_window = ReconcileConfiguredSize(
+          restored.state, requested_width, requested_height);
+      width = g_state.persisted_window.width;
+      height = g_state.persisted_window.height;
+      if (RestoredSizeApplies(restored.state, requested_width,
+                              requested_height)) {
+        std::fprintf(stderr,
+                     "  [window-state] restored logical=%dx%d fullscreen=%d "
+                     "maximized=%d position=%s\n",
+                     width, height, restored.state.fullscreen ? 1 : 0,
+                     restored.state.maximized ? 1 : 0,
+                     restored.state.has_position ? "saved" : "compositor");
+      } else {
+        std::fprintf(stderr,
+                     "  [window-state] configured logical=%dx%d replaces "
+                     "saved=%dx%d maximized=%d, starts fullscreen=%d "
+                     "maximized=0 position=%s\n",
+                     width, height, restored.state.width,
+                     restored.state.height,
+                     restored.state.maximized ? 1 : 0,
+                     restored.state.fullscreen ? 1 : 0,
+                     restored.state.has_position ? "saved" : "compositor");
+      }
+      g_state.restored_fullscreen_sync_pending = true;
     }
-    NoteAngleCannotDraw();
-    SDL_QuitSubSystem(SDL_INIT_VIDEO);
-    return false;
   }
-  if (WindowTraceEnabled()) {
-    fprintf(stderr, "  [window] SDL_GL_MakeCurrent succeeded (context=%p)\n",
-            static_cast<void*>(sdl_context));
-  }
-  int context_major = 0;
-  int context_minor = 0;
-  if (LogWindowsGlesProvider()) {
-    LogAngleBuild();
-    EnableAngleShaderCache();
-  } else {
-    EnableGlProgramCache();
-  }
-  const bool context_version_available =
-      ReadWindowsGlesVersion(&context_major, &context_minor);
-  if (context_version_available) {
-    fprintf(stderr, "  [window] OpenGL ES context version=%d.%d\n",
-            context_major, context_minor);
-  } else {
-    fprintf(stderr, "  [window] the context is not OpenGL ES\n");
-  }
-  const bool roblox_draws_here =
-      graphics::RobloxAcceptsGlesVersion(WindowsGlString(0x1F02));
-  const bool unsupported_version = !roblox_draws_here;
-  bool refuse_context = unsupported_version;
-  if (!WindowsAngleForced() && StringEquals(WindowsAngleMode(), "retry-test")) {
-    fprintf(stderr,
-            "  [window] BLOX7_ANGLE=retry-test: refusing the graphics "
-            "driver's context\n");
-    refuse_context = true;
-  }
-  if (refuse_context) {
-    if (unsupported_version) {
+  g_state.width = width;
+  g_state.height = height;
+  g_state.fullscreen_readiness_requested = false;
+  g_state.fullscreen_readiness_return_requested = false;
+  g_state.fullscreen_readiness_present_baseline = 0;
+  g_fullscreen_request_gate.Reset();
+  g_fullscreen_menu_request_gate.Reset();
+  g_real_swap_count.store(0, std::memory_order_relaxed);
+
+  if (StringEquals(GetEnvNonEmpty("BLOX7_GRAPHICS_BACKEND"), "direct3d9")) {
+    if (!SDL_Init(SDL_INIT_VIDEO)) {
+      fprintf(stderr, "  [window] SDL_Init failed: %s\n", SDL_GetError());
+      return false;
+    }
+    const WindowStartupPresentationPlan presentation =
+        RestoredWindowPresentationPlan();
+    SDL_WindowFlags window_flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN;
+    if (presentation.fullscreen_at_creation) {
+      window_flags |= SDL_WINDOW_FULLSCREEN;
+    }
+    SDL_SetHint(SDL_HINT_WINDOWS_ERASE_BACKGROUND_MODE, "0");
+    g_state.sdl_window = SDL_CreateWindow(title ? title : "Roblox",
+                                          width, height, window_flags);
+    if (g_state.sdl_window == nullptr) {
+      fprintf(stderr, "  [window] SDL Direct3D 9 window failed: %s\n",
+              SDL_GetError());
+      SDL_QuitSubSystem(SDL_INIT_VIDEO);
+      return false;
+    }
+    ApplyWindowIcon(g_state.sdl_window);
+    ApplyMinimumWindowSize(g_state.sdl_window);
+    ApplyRestoredWindowPosition();
+    ApplyRestoredWindowMaximization(g_state.sdl_window, presentation);
+    ApplyFullscreenRefreshMode(g_state.sdl_window);
+    WatchOwnModeChanges(g_state.sdl_window);
+    g_state.direct3d9 = true;
+    g_state.initialised = true;
+    g_direct3d9_closing.store(false, std::memory_order_release);
+    ResolveNativeWindowHandle();
+    RedrawWholeClientOnResize(g_state.sdl_window);
+    ShowWindowAccordingToStartupMode();
+    fprintf(stderr, "  [window] SDL3 Direct3D 9 window created (%dx%d)\n",
+            width, height);
+    if (g_state.native_window == nullptr || !g_present_lifecycle.Activate() ||
+        !g_present_progress_gate.Activate() ||
+        !ActivateWindowEventLifecycles()) {
       fprintf(stderr,
-              "  [window] refusing unsupported OpenGL ES context; version "
-              "3.0 or newer is required\n");
+              "  [window] the Direct3D 9 window can't take frames (native=%p)\n",
+              g_state.native_window);
+      g_present_progress_gate.Deactivate();
+      g_present_lifecycle.Deactivate();
+      SDL_DestroyWindow(g_state.sdl_window);
+      g_state.sdl_window = nullptr;
+      SDL_QuitSubSystem(SDL_INIT_VIDEO);
+      g_state.native_window = nullptr;
+      g_state.direct3d9 = false;
+      g_state.initialised = false;
+      return false;
     }
-    SDL_GL_MakeCurrent(g_state.sdl_window, nullptr);
-    SDL_GL_DestroyContext(sdl_context);
-    SDL_DestroyWindow(g_state.sdl_window);
+    return true;
+  }
+
+  // Everything other than explicit direct3d9 goes straight to direct-vulkan.
+  // ANGLE, WARP, and OpenGL ES paths are removed.
   if (!SDL_Init(SDL_INIT_VIDEO)) {
     fprintf(stderr, "  [window] SDL_Init failed: %s\n", SDL_GetError());
     return false;
