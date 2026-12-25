@@ -1672,6 +1672,13 @@ bool runs_direct3d9(const Settings& launch) {
          (!uses_vulkan(launch.backend) && !(launch.angle && launch.warp) && no_directx10_card());
 }
 
+bool runs_d3d11(const Settings& launch) {
+  const std::wstring forced = forced_backend();
+  if (!forced.empty()) return forced == L"d3d11";
+  if (os_info().xp()) return false;
+  return launch.backend == L"d3d11" && in_system32(L"d3d11.dll");
+}
+
 bool direct3d9_chosen(const Paths& paths) {
   return !backend_forced() && runs_direct3d9(launch_settings(load_settings(paths), vulkan_installed()));
 }
