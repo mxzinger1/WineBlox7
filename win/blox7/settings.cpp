@@ -1775,6 +1775,14 @@ if (use_dxvk_d3d9 || use_dxvk_d3d11) {
 
     SetEnvironmentVariableW(L"WINEDLLOVERRIDES",
                             variant == L"sarek" ? L"d3d9=n;d3d11=n;dxgi=n" : L"d3d11=n;dxgi=n");
+    const std::wstring log = newest_session_log(paths);
+if (!log.empty()) {
+  if (dxvk_dir.empty()) {
+    append_line(log, L"[dxvk] apply_launch_settings: DXVK dir NOT FOUND for variant=" + variant + L" backend=" + s.backend);
+  } else {
+    append_line(log, L"[dxvk] apply_launch_settings: using " + dxvk_dir + L" (backend=" + s.backend + L", variant=" + variant + L")");
+  }
+}
 
     if (use_dxvk_d3d9) {
       SetEnvironmentVariableW(L"BLOX7_GRAPHICS_BACKEND", L"direct3d9");
