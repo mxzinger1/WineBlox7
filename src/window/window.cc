@@ -1,5 +1,3 @@
-Is it here
-
 #include "window/window.h"
 
 #include <SDL3/SDL.h>
