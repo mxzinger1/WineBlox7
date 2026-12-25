@@ -36,6 +36,11 @@ std::string direct3d9_adapters(IDirect3D9* d3d) {
   return text;
 }
 
+static void log_dxvk(const Paths& paths, const std::wstring& message) {
+  const std::wstring log = newest_session_log(paths);
+  if (!log.empty()) append_line(log, L"[dxvk] " + message);
+}
+
 int direct3d9_check() {
   SetErrorMode(GetErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
 
