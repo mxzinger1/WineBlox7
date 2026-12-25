@@ -544,9 +544,10 @@ void refresh_info() {
   g.vulkan_driver = vulkan_installed();
   g.direct3d9_held = false;
   const Settings saved = load_settings(g.paths);
-  if (saved.backend == L"d3d11")
-    else if (saved.backend == L"direct3d9") {
-    g.backend = L"Direct3D 9 (Sarek)";
+  if (saved.backend == L"d3d11") {
+    g.backend = L"Direct3D 11";
+  } else if (saved.backend == L"direct3d9") {
+    g.backend = L"Direct3D 9";
   } else {
     g.backend = !g.vulkan_driver          ? L"Vulkan (no Vulkan driver)"
                 : vulkan_held_back(saved) ? L"Vulkan (modded driver)"
@@ -554,6 +555,7 @@ void refresh_info() {
   }
   g.waiting_version.clear();
 }
+
 
 size_t index_of(const std::vector<std::wstring>& values, const std::wstring& value) {
   return static_cast<size_t>(std::find(values.begin(), values.end(), value) - values.begin());
@@ -1212,21 +1214,7 @@ void page_graphics(const D2D1_RECT_F& page) {
   });
   y += 50 + kMargin;
 
-  const bool is_d3d11 = renderer == kD3d11Item;
-  const bool is_d3d9 = renderer == kDirect3D9Item;
-  const bool dxvk_enabled = is_d3d11 || is_d3d9;
-  const std::vector<std::wstring> dxvk_variants =
-      is_d3d11 ? std::vector<std::wstring>{L"doitsujin", L"sarek"} : std::vector<std::wstring>{L"sarek"};
-  const std::vector<std::wstring> dxvk_labels =
-      is_d3d11 ? std::vector<std::wstring>{L"Doitsujin (upstream DXVK)", L"Sarek (recommended, older GPUs)"}
-               : std::vector<std::wstring>{L"Sarek (recommended, older GPUs)"};
-  const size_t dxvk_index = is_d3d11 && g.pending.dxvk_variant == L"sarek" ? 1 : 0;
-  combo_row(L"DXVK:", ix, y + 42, 64, iw - 64, kDxvkVariant, dxvk_labels, dxvk_index, dxvk_enabled,
-            [dxvk_variants](size_t i) {
-              g.pending.dxvk_variant = dxvk_variants[i];
-              mark_dirty();
-            });
-  y += 76 + kMargin;
+    y += 34 + kMargin;
 
   const std::vector<PresetChoice> presets = preset_choices();
   std::vector<std::wstring> preset_labels;
@@ -1235,6 +1223,7 @@ void page_graphics(const D2D1_RECT_F& page) {
     preset_labels.push_back(presets[i].label);
     if (presets[i].id == g.pending.quality) preset = i;
   }
+
   const bool locked = quality_locked(g.pending);
   const float quality_height = locked ? 124 : 102;
   group(rect(x, y, w, quality_height), L"Quality");
