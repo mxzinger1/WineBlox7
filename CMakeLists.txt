@@ -458,20 +458,3 @@ target_sources(blox7 PRIVATE win/runtime/album_saver_win.cc)
 target_sources(blox7 PRIVATE win/runtime/gl_fullscreen_win.cc)
 
 add_dependencies(blox7 all_stubs)
-
-add_library(b7d3d11 SHARED
-  src/d3d11/b7vk_icd.cpp
-  src/d3d11/b7vk_device.cpp
-  src/d3d11/b7vk_swapchain.cpp
-  src/d3d11/b7vk_pipeline.cpp
-)
-target_include_directories(b7d3d11 PRIVATE include src)
-blox7_apply_compile_options(b7d3d11)
-add_dependencies(blox7 b7d3d11)
-
-install(TARGETS b7d3d11
-  LIBRARY DESTINATION d3d11
-)
-install(FILES "${CMAKE_SOURCE_DIR}/src/d3d11/d3d11_icd.json"
-  DESTINATION d3d11
-)
