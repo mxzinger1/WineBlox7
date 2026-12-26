@@ -9,9 +9,8 @@ namespace blox7::update {
 
 enum class CanaryGraphicsBackend {
   kDirectVulkan,
-  kOpenGlEs,
-  kSystemEgl,
   kDirect3D9,
+  kDirect3D11,
 };
 
 std::string_view CanaryGraphicsBackendName(CanaryGraphicsBackend backend);
