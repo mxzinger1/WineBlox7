@@ -1814,14 +1814,6 @@ static std::string RuntimeBionicAdapterPath(const char* name) {
     directory = separator == 0 ? "/" : path.substr(0, separator);
   }
   if (directory.empty()) return {};
-  if (std::strcmp(name, "libvulkan.so") == 0) {
-    const char* backend = std::getenv("BLOX7_GRAPHICS_BACKEND");
-    if (backend != nullptr && std::strcmp(backend, "d3d11") == 0) {
-      // directory is .../runtime/<payload_id>/lib/blox7 -> go up to .../runtime/<payload_id>/d3d11/libb7d3d11.so
-      const std::string d3d11_path = directory + "/../../d3d11/libb7d3d11.so";
-      return d3d11_path;
-    }
-  }
   return directory + "/" + name;
 }
 
