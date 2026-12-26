@@ -703,9 +703,9 @@ void set_runtime_environment(const Paths& paths) {
   if (!paths.webview2.empty()) SetEnvironmentVariableW(L"BLOX7_WEBVIEW2_RUNTIME", paths.webview2.c_str());
   const std::string icon = posix_path(paths.runtime + L"\\share\\blox7\\blox7.png");
   SetEnvironmentVariableW(L"BLOX7_WINDOW_ICON_FILE", icon.empty() ? nullptr : widen(icon).c_str());
-  const std::wstring d3d11_dir = paths.home + L"\\runtime\\d3d11";
+  const std::wstring d3d11_dir = paths.home + L"\\d3d11";
   make_dirs(d3d11_dir);
-  const std::wstring d3d11_icd = d3d11_dir + L"\\b7d3d11_icd.json";
+  const std::wstring d3d11_icd = d3d11_dir + L"\\d3d11_icd.json";
   if (exists(d3d11_icd) && graphics_backend(paths) == L"Direct3D 11") {
     const std::string icd_posix = posix_path(d3d11_icd);
     SetEnvironmentVariableW(L"VK_ICD_FILENAMES", icd_posix.empty() ? nullptr : widen(icd_posix).c_str());
