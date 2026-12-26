@@ -1161,7 +1161,7 @@ bool Init(int width, int height, const char* title) {
   const bool want_d3d11 =
       StringEquals(backend, "direct3d11") || StringEquals(backend, "d3d11");
 
-  if (want_d3d9 || want_d3d11) {
+  if (want_d3d9) {
 
     if (!SDL_Init(SDL_INIT_VIDEO)) {
       fprintf(stderr, "  [window] SDL_Init failed: %s\n", SDL_GetError());
