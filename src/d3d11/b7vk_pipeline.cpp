@@ -231,6 +231,52 @@ VkResult B7_VKAPI b7_vkQueueSubmit(Queue* /*q*/, uint32_t submit_count,
   return VK_SUCCESS;
 }
 
+// --- No-op / minimal stubs to prevent null-pointer jumps ---
+VkResult B7_VKAPI b7_stub_ok() { return VK_SUCCESS; }
+void B7_VKAPI b7_stub_void() {}
+
+VkResult B7_VKAPI b7_vkAllocateDescriptorSets(
+    Device* /*d*/, const void* info, uint64_t* outs) {
+  // VkDescriptorSetAllocateInfo: sType(4), pad(4), pNext(8), pool(8), count(4)
+  if (info && outs) {
+    const auto* count_ptr = reinterpret_cast<const uint32_t*>(
+        static_cast<const uint8_t*>(info) + 24);
+    for (uint32_t i = 0; i < *count_ptr; ++i) outs[i] = g_next_pipe++;
+  }
+  return VK_SUCCESS;
+}
+
+VkResult B7_VKAPI b7_vkCreateComputePipelines(
+    Device* /*d*/, uint64_t /*cache*/, uint32_t count,
+    const void* /*infos*/, const void* /*alloc*/, uint64_t* outs) {
+  for (uint32_t i = 0; i < count; ++i) outs[i] = g_next_pipe++;
+  return VK_SUCCESS;
+}
+
+VkResult B7_VKAPI b7_vkCreatePipelineCache(Device* /*d*/, const void* /*c*/,
+                                           const void* /*a*/, uint64_t* o) {
+  if (o) *o = g_next_pipe++;
+  return VK_SUCCESS;
+}
+
+VkResult B7_VKAPI b7_vkCreateBufferView(Device* /*d*/, const void* /*c*/,
+                                        const void* /*a*/, uint64_t* o) {
+  if (o) *o = g_next_pipe++;
+  return VK_SUCCESS;
+}
+
+VkResult B7_VKAPI b7_vkCreateEvent(Device* /*d*/, const void* /*c*/,
+                                   const void* /*a*/, uint64_t* o) {
+  if (o) *o = g_next_pipe++;
+  return VK_SUCCESS;
+}
+
+VkResult B7_VKAPI b7_vkCreateQueryPool(Device* /*d*/, const void* /*c*/,
+                                       const void* /*a*/, uint64_t* o) {
+  if (o) *o = g_next_pipe++;
+  return VK_SUCCESS;
+}
+
 }  // namespace
 
 PFN_vkVoidFunction ResolvePipelineProc(const char* name) {
@@ -294,6 +340,53 @@ PFN_vkVoidFunction ResolvePipelineProc(const char* name) {
     return reinterpret_cast<PFN_vkVoidFunction>(&b7_vkCmdDrawIndexed);
   if (std::strcmp(name, "vkQueueSubmit") == 0)
     return reinterpret_cast<PFN_vkVoidFunction>(&b7_vkQueueSubmit);
+
+  // Descriptors
+  if (std::strcmp(name, "vkAllocateDescriptorSets") == 0)
+    return reinterpret_cast<PFN_vkVoidFunction>(&b7_vkAllocateDescriptorSets);
+  if (std::strcmp(name, "vkFreeDescriptorSets") == 0 ||
+      std::strcmp(name, "vkResetDescriptorPool") == 0)
+    return reinterpret_cast<PFN_vkVoidFunction>(&b7_stub_ok);
+  if (std::strcmp(name, "vkUpdateDescriptorSets") == 0)
+    return reinterpret_cast<PFN_vkVoidFunction>(&b7_stub_void);
+
+  // Handles
+  if (std::strcmp(name, "vkCreateComputePipelines") == 0)
+    return reinterpret_cast<PFN_vkVoidFunction>(&b7_vkCreateComputePipelines);
+  if (std::strcmp(name, "vkCreatePipelineCache") == 0)
+    return reinterpret_cast<PFN_vkVoidFunction>(&b7_vkCreatePipelineCache);
+  if (std::strcmp(name, "vkCreateBufferView") == 0)
+    return reinterpret_cast<PFN_vkVoidFunction>(&b7_vkCreateBufferView);
+  if (std::strcmp(name, "vkCreateEvent") == 0)
+    return reinterpret_cast<PFN_vkVoidFunction>(&b7_vkCreateEvent);
+  if (std::strcmp(name, "vkCreateQueryPool") == 0)
+    return reinterpret_cast<PFN_vkVoidFunction>(&b7_vkCreateQueryPool);
+
+  // Destroys & void Cmd* no-ops
+  if (std::strcmp(name, "vkDestroyPipelineCache") == 0 ||
+      std::strcmp(name, "vkDestroyBufferView") == 0 ||
+      std::strcmp(name, "vkDestroyEvent") == 0 ||
+      std::strcmp(name, "vkDestroyQueryPool") == 0 ||
+      std::strcmp(name, "vkUnmapMemory") == 0 ||
+      std::strcmp(name, "vkGetDeviceMemoryCommitment") == 0 ||
+      std::strcmp(name, "vkGetImageSparseMemoryRequirements") == 0 ||
+      std::strcmp(name, "vkGetImageSubresourceLayout") == 0 ||
+      std::strcmp(name, "vkGetRenderAreaGranularity") == 0 ||
+      std::strncmp(name, "vkCmd", 5) == 0)
+    return reinterpret_cast<PFN_vkVoidFunction>(&b7_stub_void);
+
+  // Misc VK_SUCCESS stubs
+  if (std::strcmp(name, "vkFlushMappedMemoryRanges") == 0 ||
+      std::strcmp(name, "vkInvalidateMappedMemoryRanges") == 0 ||
+      std::strcmp(name, "vkGetPipelineCacheData") == 0 ||
+      std::strcmp(name, "vkMergePipelineCaches") == 0 ||
+      std::strcmp(name, "vkGetEventStatus") == 0 ||
+      std::strcmp(name, "vkSetEvent") == 0 ||
+      std::strcmp(name, "vkResetEvent") == 0 ||
+      std::strcmp(name, "vkGetQueryPoolResults") == 0 ||
+      std::strcmp(name, "vkQueueBindSparse") == 0)
+    return reinterpret_cast<PFN_vkVoidFunction>(&b7_stub_ok);
+
   return nullptr;
 }
 
