@@ -195,6 +195,21 @@ bool PublishManagedPayloadBinding(const ManagedPayloadBinding& binding,
   if (!filesystem_error && current_target == binding.target) {
     return true;
   }
+
+  // If link already exists as a real copy from a previous fallback run, keep it
+  // when it matches the expected type instead of re-copying every launch.
+  std::error_code status_error;
+  const std::filesystem::file_status existing_status =
+      std::filesystem::symlink_status(binding.link, status_error);
+  if (!status_error && !std::filesystem::is_symlink(existing_status)) {
+    const bool existing_matches =
+        binding.directory ? std::filesystem::is_directory(existing_status)
+                          : std::filesystem::is_regular_file(existing_status);
+    if (existing_matches) {
+      return true;
+    }
+  }
+
   if (filesystem_error &&
       filesystem_error != std::errc::no_such_file_or_directory) {
     filesystem_error.clear();
@@ -237,13 +252,30 @@ bool PublishManagedPayloadBinding(const ManagedPayloadBinding& binding,
   }
   if (!filesystem_error) {
     std::filesystem::rename(temporary_link, binding.link, filesystem_error);
+    if (!filesystem_error) {
+      return true;
+    }
   }
-  if (filesystem_error) {
-    std::error_code cleanup_error;
-    std::filesystem::remove(temporary_link, cleanup_error);
+
+  // Symlink failed (e.g. strict Wine/Proton 9 VFS) -> clean up and copy instead.
+  std::error_code cleanup_error;
+  std::filesystem::remove(temporary_link, cleanup_error);
+
+  std::error_code copy_error;
+  if (binding.directory) {
+    std::filesystem::copy(binding.target, binding.link,
+                          std::filesystem::copy_options::recursive |
+                              std::filesystem::copy_options::overwrite_existing,
+                          copy_error);
+  } else {
+    std::filesystem::copy_file(
+        binding.target, binding.link,
+        std::filesystem::copy_options::overwrite_existing, copy_error);
+  }
+  if (copy_error) {
     if (error != nullptr) {
       *error = "cannot publish managed payload " + std::string(binding.name) +
-               " link: " + binding.link.string();
+               " link or copy: " + binding.link.string();
     }
     return false;
   }
