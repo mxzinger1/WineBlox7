@@ -53,7 +53,7 @@ constexpr std::string_view kDirect3D9End = ", exiting with code 0xD3D9";
 constexpr std::string_view kDirect3D9Tag = "[d3d9] ";
 constexpr std::string_view kDirect3D9Record = "d3d9-failure.txt";
 constexpr std::string_view kRecordedReason = "reason: ";
-constexpr int kSlowStartFactor = 30;
+constexpr int kSlowStartFactor = 10;
 constexpr int kLongestCanarySeconds = 150;
 constexpr std::size_t kToldLines = 25;
 constexpr std::size_t kToldLineBytes = 300;
@@ -204,6 +204,30 @@ bool ValidateAudio(std::string_view log, bool require_clean_shutdown,
   return true;
 }
 
+bool HasAnyPresentMarker(CanaryGraphicsBackend backend, std::string_view log) {
+  if (backend == CanaryGraphicsBackend::kDirectVulkan) {
+    return log.find("[window] first Roblox Vulkan frame presented") !=
+               log.npos &&
+           HasPositiveNumberAfter(log, "[window] vkQueuePresentKHR #");
+  }
+  if (backend == CanaryGraphicsBackend::kDirect3D9) {
+    return (log.find("[window] first Roblox Direct3D 9 frame presented") !=
+                log.npos ||
+            log.find("[window] first Roblox frame presented") != log.npos) &&
+           (HasPositiveNumberAfter(log, "[window] Direct3D 9 present #") ||
+            HasPositiveNumberAfter(log, "[window] D3D9 present #"));
+  }
+  if (backend == CanaryGraphicsBackend::kDirect3D11) {
+    return (log.find("[window] first Roblox Direct3D 11 frame presented") !=
+                log.npos ||
+            log.find("[window] first Roblox frame presented") != log.npos) &&
+           (HasPositiveNumberAfter(log, "[window] Direct3D 11 present #") ||
+            HasPositiveNumberAfter(log, "[window] D3D11 present #") ||
+            HasPositiveNumberAfter(log, "[window] SwapBuffers #"));
+  }
+  return false;
+}
+
 bool ValidatePresentEvidence(CanaryGraphicsBackend backend,
                              std::string_view log, std::string* error) {
   constexpr std::array<std::string_view, 3> kRequiredMarkers = {
@@ -229,22 +253,12 @@ bool ValidatePresentEvidence(CanaryGraphicsBackend backend,
       return false;
     }
   } else if (backend == CanaryGraphicsBackend::kDirect3D9) {
-    if (log.find("[window] first Roblox Direct3D 9 frame presented") ==
-            log.npos ||
-        !HasPositiveNumberAfter(log, "[window] Direct3D 9 present #")) {
+    if (!HasAnyPresentMarker(backend, log)) {
       *error = "Direct3D 9 readiness marker is missing: real present";
       return false;
     }
   } else if (backend == CanaryGraphicsBackend::kDirect3D11) {
-    const bool has_d3d11_frame =
-        log.find("[window] first Roblox Direct3D 11 frame presented") !=
-            log.npos ||
-        log.find("[window] first Roblox frame presented") != log.npos;
-    const bool has_d3d11_present =
-        HasPositiveNumberAfter(log, "[window] Direct3D 11 present #") ||
-        HasPositiveNumberAfter(log, "[window] D3D11 present #") ||
-        HasPositiveNumberAfter(log, "[window] SwapBuffers #");
-    if (!has_d3d11_frame || !has_d3d11_present) {
+    if (!HasAnyPresentMarker(backend, log)) {
       *error = "Direct3D 11 readiness marker is missing: real present";
       return false;
     }
@@ -503,8 +517,8 @@ CanaryResult StartCanary(const CanaryOptions& options) {
                          "BLOX7_REQUIRE_REAL_GRAPHICS=1",
                          "BLOX7_SHOW_WINDOW_ON_FIRST_SWAP=0",
                          "BLOX7_NO_DIALOGS=1",
-                         "BLOX7_AUTO_EXIT_AFTER_PRESENT_MS=5000",
-                         "BLOX7_STARTUP_THREAD_TIMEOUT_MS=120000",
+                         "BLOX7_AUTO_EXIT_AFTER_PRESENT_MS=3000",
+                         "BLOX7_STARTUP_THREAD_TIMEOUT_MS=45000",
                          "BLOX7_CLIENT_SETTINGS_OVERRIDES_JSON={}",
                      });
   if (options.graphics_backend == CanaryGraphicsBackend::kDirectVulkan) {
@@ -559,7 +573,9 @@ CanaryResult StartCanary(const CanaryOptions& options) {
   const auto started = std::chrono::steady_clock::now();
   auto deadline = started + std::chrono::seconds(options.timeout_seconds);
   auto next_look = started;
+  auto next_heartbeat = started + std::chrono::seconds(15);
   bool engine_reached = false;
+  bool present_seen = false;
   int status = 0;
   while (true) {
     const pid_t waited = waitpid(child, &status, WNOHANG);
@@ -569,11 +585,12 @@ CanaryResult StartCanary(const CanaryOptions& options) {
       break;
     }
     const auto now = std::chrono::steady_clock::now();
-    if (!engine_reached && now >= next_look) {
+    if (now >= next_look) {
       next_look = now + std::chrono::seconds(1);
       std::string unread;
-      if (ReadLog(result.log_path, &unread).find(kEngineStartLine) !=
-          std::string::npos) {
+      const std::string log_so_far = ReadLog(result.log_path, &unread);
+      if (!engine_reached && log_so_far.find(kEngineStartLine) !=
+                                 std::string::npos) {
         engine_reached = true;
         const auto allowed = std::min<std::chrono::steady_clock::duration>(
             kSlowStartFactor * (now - started),
@@ -587,6 +604,29 @@ CanaryResult StartCanary(const CanaryOptions& options) {
                       .count()));
         }
       }
+      if (!present_seen &&
+          HasAnyPresentMarker(options.graphics_backend, log_so_far)) {
+        present_seen = true;
+        std::fprintf(stderr,
+                     "  [update] graphics canary presented first frame; "
+                     "waiting for shutdown\n");
+      }
+    }
+    if (now >= next_heartbeat) {
+      next_heartbeat = now + std::chrono::seconds(15);
+      const auto elapsed =
+          std::chrono::duration_cast<std::chrono::seconds>(now - started)
+              .count();
+      const auto remaining =
+          std::chrono::duration_cast<std::chrono::seconds>(deadline - now)
+              .count();
+      std::fprintf(stderr,
+                   "  [update] graphics canary still running (%llds elapsed, "
+                   "%llds left, engine=%s, presented=%s)\n",
+                   static_cast<long long>(elapsed),
+                   static_cast<long long>(remaining > 0 ? remaining : 0),
+                   engine_reached ? "yes" : "no",
+                   present_seen ? "yes" : "no");
     }
     if (now >= deadline) {
       kill(child, SIGTERM);
