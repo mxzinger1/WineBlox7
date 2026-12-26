@@ -396,6 +396,37 @@ bool EnsureInitialized() {
   state.host_get_instance_proc_addr =
       reinterpret_cast<PFN_vkGetInstanceProcAddr>(
           state.host_wsi.GetInstanceProcAddress());
+
+  const char* backend = std::getenv("BLOX7_GRAPHICS_BACKEND");
+  if (backend != nullptr && std::strcmp(backend, "d3d11") == 0) {
+    const char* lib_dir = std::getenv("BLOX7_RUNTIME_LIBRARY_DIR");
+    if (lib_dir != nullptr && lib_dir[0] != '\0') {
+      const std::string d3d11_path =
+          std::string(lib_dir) + "/../../d3d11/libb7d3d11.so";
+      void* handle = ::dlopen(d3d11_path.c_str(), RTLD_NOW | RTLD_LOCAL);
+      if (handle != nullptr) {
+        auto proc = reinterpret_cast<PFN_vkGetInstanceProcAddr>(
+            ::dlsym(handle, "vk_icdGetInstanceProcAddr"));
+        if (proc == nullptr) {
+          proc = reinterpret_cast<PFN_vkGetInstanceProcAddr>(
+              ::dlsym(handle, "vkGetInstanceProcAddr"));
+        }
+        if (proc != nullptr) {
+          state.host_get_instance_proc_addr = proc;
+          std::fprintf(stderr, "  [vulkan] loaded D3D11 ICD from %s\n",
+                       d3d11_path.c_str());
+        } else {
+          std::fprintf(stderr,
+                       "  [vulkan] D3D11 ICD missing vk_icdGetInstanceProcAddr: %s\n",
+                       d3d11_path.c_str());
+        }
+      } else {
+        std::fprintf(stderr, "  [vulkan] dlopen failed for %s: %s\n",
+                     d3d11_path.c_str(), ::dlerror());
+      }
+    }
+  }
+
   if (state.host_get_instance_proc_addr == nullptr) {
     state.android_wsi.Shutdown();
     state.host_wsi.Shutdown();
@@ -405,6 +436,7 @@ bool EnsureInitialized() {
   std::fprintf(stderr, "  [vulkan] Android WSI -> SDL3 host adapter ready\n");
   return true;
 }
+
 
 void NoteSuboptimalTranslation() {
   static std::atomic<bool> logged{false};
