@@ -434,6 +434,20 @@ def build_bridges():
         subprocess.check_call([CLANG] + flags + [f'-Wl,-soname,{soname}', '-o', out] + files)
         print('built', out)
 
+    d3d11_dir = os.path.join(root, 'src', 'd3d11')
+    d3d11_srcs = [os.path.join(d3d11_dir, f) for f in (
+        'b7vk_icd.cpp', 'b7vk_device.cpp', 'b7vk_swapchain.cpp', 'b7vk_pipeline.cpp'
+    )]
+    d3d11_out = os.path.join(OUT, 'libb7d3d11.so')
+    subprocess.check_call([
+        CLANGXX, '--target=x86_64-linux-android28', '-std=c++17', '-O2', '-fPIC', '-shared',
+        '-fuse-ld=lld', '-Wl,-soname,libb7d3d11.so', '-Wl,-z,now',
+        f'-I{root}/include', f'-I{root}/src', f'-I{VULKAN_HEADERS}/include',
+        os.path.join(OUT, 'libc.so'), '-lc++_static', '-lc++abi',
+        '-o', d3d11_out, *d3d11_srcs
+    ])
+    print('built', d3d11_out)
+
 
 def build_webview():
     sdk = os.environ.get('BLOX7_WEBVIEW2_SDK', 'D:/toolchains/src/webview2-sdk/pkg/build/native')
