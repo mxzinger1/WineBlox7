@@ -1155,7 +1155,14 @@ bool Init(int width, int height, const char* title) {
   g_fullscreen_menu_request_gate.Reset();
   g_real_swap_count.store(0, std::memory_order_relaxed);
 
-  if (StringEquals(GetEnvNonEmpty("BLOX7_GRAPHICS_BACKEND"), "direct3d9")) {
+    const char* backend = GetEnvNonEmpty("BLOX7_GRAPHICS_BACKEND");
+  const bool want_d3d9 =
+      StringEquals(backend, "direct3d9") || StringEquals(backend, "d3d9");
+  const bool want_d3d11 =
+      StringEquals(backend, "direct3d11") || StringEquals(backend, "d3d11");
+
+  if (want_d3d9 || want_d3d11) {
+
     if (!SDL_Init(SDL_INIT_VIDEO)) {
       fprintf(stderr, "  [window] SDL_Init failed: %s\n", SDL_GetError());
       return false;
