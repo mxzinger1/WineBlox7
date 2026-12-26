@@ -458,3 +458,25 @@ target_sources(blox7 PRIVATE win/runtime/album_saver_win.cc)
 target_sources(blox7 PRIVATE win/runtime/gl_fullscreen_win.cc)
 
 add_dependencies(blox7 all_stubs)
+
+# Custom Vulkan-to-D3D11 ICD shim
+add_library(b7d3d11 SHARED
+  src/d3d11/b7vk_icd.cpp
+)
+set_target_properties(b7d3d11 PROPERTIES
+  PREFIX "lib"
+  OUTPUT_NAME "b7d3d11"
+  LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
+)
+target_include_directories(b7d3d11 PRIVATE include src)
+blox7_apply_compile_options(b7d3d11)
+
+add_custom_command(TARGET b7d3d11 POST_BUILD
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different
+    "${CMAKE_SOURCE_DIR}/src/d3d11/b7d3d11_icd.json"
+    "$<TARGET_FILE_DIR:b7d3d11>/b7d3d11_icd.json"
+  COMMENT "Copying b7d3d11_icd.json next to libb7d3d11.so"
+)
+add_dependencies(blox7 b7d3d11)
+
