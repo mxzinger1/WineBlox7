@@ -238,7 +238,7 @@ UpdateResult run(const UpdatePaths& paths, UpdateRequest request) {
   return result;
 }
 
-UpdateResult launch(const UpdatePaths& paths, CanaryGraphicsBackend backend = CanaryGraphicsBackend::kOpenGlEs) {
+UpdateResult launch(const UpdatePaths& paths, CanaryGraphicsBackend backend = CanaryGraphicsBackend::kDirectVulkan {
   UpdateRequest request;
   request.startup_preflight = true;
   request.canary_graphics_backend = backend;
