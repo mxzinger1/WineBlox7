@@ -17,9 +17,10 @@ BIN = os.path.join(DIST, 'bin')
 LIB = os.path.join(DIST, 'lib', 'blox7')
 META = os.path.join(DIST, 'share', 'blox7', 'metadata')
 CERTS = os.path.join(DIST, 'root', 'etc', 'ssl', 'certs')
+D3D11 = os.path.join(DIST, 'd3d11')
 
 shutil.rmtree(DIST, ignore_errors=True)
-for d in (BIN, LIB, META, CERTS):
+for d in (BIN, LIB, META, CERTS, D3D11):
     os.makedirs(d, exist_ok=True)
 
 
@@ -67,6 +68,8 @@ put(os.path.join(deps.PREFIX, 'lib', 'libz.so'), BIN, strip=True)
 put(os.path.join(MB, 'blox7'), BIN, 'blox7.so', strip=True)
 for name in ('libSDL3.so', 'libSDL3_ttf.so', 'libGLESv2.so.2'):
     put(os.path.join(OUT, name), BIN, strip=True)
+put(os.path.join(OUT, 'libb7d3d11.so'), D3D11, strip=True)
+put(os.path.join(ROOT, 'src', 'd3d11', 'd3d11_icd.json'), D3D11)
 put(described('sdl3-win', 'SDL3.dll'), BIN)
 put(os.path.join(deps.SRC, 'sdl3ttf-win', 'SDL3_ttf.dll'), BIN)
 for name in ('libEGL.dll', 'libGLESv2.dll', 'd3dcompiler_47.dll'):
