@@ -1077,7 +1077,9 @@ int main(int argc, char* argv[]) {
                 << " client settings pinned for Direct3D 9";
       if (replaced != 0) {
         std::cout << ", " << replaced << " of them over your own";
-      }
+          } else if (direct3d11) {
+      std::cout << "  [d3d11] Direct3D 11 backend active (Vulkan shim disabled)\n";
+    }
       std::cout << '\n';
     }
     if (setenv("BLOX7_CLIENT_SETTINGS_OVERRIDES_JSON",
