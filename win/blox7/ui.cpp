@@ -1190,7 +1190,7 @@ std::vector<std::wstring> renderer_labels() {
   return {!g.vulkan_driver                 ? L"Vulkan (no Vulkan driver found)"
           : modded_driver(g.pending.gpu) ? L"Vulkan (modded driver, may not work)"
                                          : L"Vulkan (recommended, fastest)",
-          L"Direct3D 11 (DXVK)", L"Direct3D 9 (DXVK)"};
+          L"Direct3D 11", L"Direct3D 9"};
 }
 
 void page_graphics(const D2D1_RECT_F& page) {
