@@ -211,10 +211,22 @@ struct SubmitInfoHead {
 VkResult B7_VKAPI b7_vkQueueSubmit(Queue* /*q*/, uint32_t submit_count,
                                    const SubmitInfoHead* submits,
                                    uint64_t /*fence*/) {
+  static uint64_t submit_total = 0;
+  size_t cmd_total = 0;
   for (uint32_t i = 0; i < submit_count; ++i) {
     for (uint32_t j = 0; j < submits[i].commandBufferCount; ++j) {
+      if (submits[i].pCommandBuffers[j]) {
+        cmd_total += submits[i].pCommandBuffers[j]->commands.size();
+      }
       ReplayCommandBuffer(submits[i].pCommandBuffers[j]);
     }
+  }
+  ++submit_total;
+  if (submit_total == 1 || submit_total % 120 == 0) {
+    std::fprintf(stderr,
+                 "[b7d3d11] vkQueueSubmit running (#%llu, cmds=%zu)\n",
+                 static_cast<unsigned long long>(submit_total), cmd_total);
+    std::fflush(stderr);
   }
   return VK_SUCCESS;
 }
