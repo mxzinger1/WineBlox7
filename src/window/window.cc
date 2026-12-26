@@ -1188,7 +1188,7 @@ bool Init(int width, int height, const char* title) {
     ApplyRestoredWindowMaximization(g_state.sdl_window, presentation);
     ApplyFullscreenRefreshMode(g_state.sdl_window);
     WatchOwnModeChanges(g_state.sdl_window);
-    g_state.direct3d9 = true;
+    g_state.direct3d9 = want_d3d9;
     g_state.initialised = true;
     g_direct3d9_closing.store(false, std::memory_order_release);
     ResolveNativeWindowHandle();
