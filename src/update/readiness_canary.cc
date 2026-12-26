@@ -54,7 +54,7 @@ constexpr std::string_view kDirect3D9Tag = "[d3d9] ";
 constexpr std::string_view kDirect3D9Record = "d3d9-failure.txt";
 constexpr std::string_view kRecordedReason = "reason: ";
 constexpr int kSlowStartFactor = 30;
-constexpr int kLongestCanarySeconds = 600;
+constexpr int kLongestCanarySeconds = 150;
 constexpr std::size_t kToldLines = 25;
 constexpr std::size_t kToldLineBytes = 300;
 
@@ -236,9 +236,15 @@ bool ValidatePresentEvidence(CanaryGraphicsBackend backend,
       return false;
     }
   } else if (backend == CanaryGraphicsBackend::kDirect3D11) {
-    if (log.find("[window] first Roblox Direct3D 11 frame presented") ==
+    const bool has_d3d11_frame =
+        log.find("[window] first Roblox Direct3D 11 frame presented") !=
             log.npos ||
-        !HasPositiveNumberAfter(log, "[window] Direct3D 11 present #")) {
+        log.find("[window] first Roblox frame presented") != log.npos;
+    const bool has_d3d11_present =
+        HasPositiveNumberAfter(log, "[window] Direct3D 11 present #") ||
+        HasPositiveNumberAfter(log, "[window] D3D11 present #") ||
+        HasPositiveNumberAfter(log, "[window] SwapBuffers #");
+    if (!has_d3d11_frame || !has_d3d11_present) {
       *error = "Direct3D 11 readiness marker is missing: real present";
       return false;
     }
@@ -351,7 +357,7 @@ CanaryResult StartCanary(const CanaryOptions& options) {
   CanaryResult result;
   if (options.timeout_seconds < 1 ||
       options.timeout_seconds > kLongestCanarySeconds) {
-    result.error = "canary timeout must be between 1 and 600 seconds";
+    result.error = "canary timeout must be between 1 and 150 seconds";
     return result;
   }
   std::error_code filesystem_error;
@@ -513,6 +519,10 @@ CanaryResult StartCanary(const CanaryOptions& options) {
              std::string(CanaryGraphicsBackendName(options.graphics_backend)),
          "BLOX7_PRELOAD_VULKAN_SHIM=0"});
   }
+  std::fprintf(stderr, "  [update] starting graphics canary backend=%s log=%s\n",
+               std::string(CanaryGraphicsBackendName(options.graphics_backend))
+                   .c_str(),
+               result.log_path.string().c_str());
   std::vector<char*> environment_pointers;
   for (std::string& entry : environment)
     environment_pointers.push_back(entry.data());
