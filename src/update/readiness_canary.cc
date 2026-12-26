@@ -25,7 +25,6 @@
 #include <utility>
 #include <vector>
 
-#include "blox7/graphics/roblox_renderer_checks.h"
 #include "direct3d9/table_file.h"
 
 extern char** environ;
@@ -236,20 +235,11 @@ bool ValidatePresentEvidence(CanaryGraphicsBackend backend,
       *error = "Direct3D 9 readiness marker is missing: real present";
       return false;
     }
-  } else {
-    for (const std::string_view marker : {
-             std::string_view(
-                 "[window] EGL context and surface initialized via SDL3"),
-             std::string_view("[window] OpenGL ES context version=3."),
-             std::string_view("[window] first Roblox frame presented")}) {
-      if (log.find(marker) == log.npos) {
-        *error =
-            "OpenGL readiness marker is missing: " + std::string(marker);
-        return false;
-      }
-    }
-    if (!HasPositiveNumberAfter(log, "[window] SwapBuffers #")) {
-      *error = "OpenGL readiness marker is missing: real EGL swap";
+  } else if (backend == CanaryGraphicsBackend::kDirect3D11) {
+    if (log.find("[window] first Roblox Direct3D 11 frame presented") ==
+            log.npos ||
+        !HasPositiveNumberAfter(log, "[window] Direct3D 11 present #")) {
+      *error = "Direct3D 11 readiness marker is missing: real present";
       return false;
     }
   }
@@ -268,12 +258,10 @@ std::string_view CanaryGraphicsBackendName(CanaryGraphicsBackend backend) {
   switch (backend) {
     case CanaryGraphicsBackend::kDirectVulkan:
       return "direct-vulkan";
-    case CanaryGraphicsBackend::kOpenGlEs:
-      return "opengl";
     case CanaryGraphicsBackend::kDirect3D9:
       return "direct3d9";
-    case CanaryGraphicsBackend::kSystemEgl:
-      return "system";
+    case CanaryGraphicsBackend::kDirect3D11:
+      return "d3d11";
   }
   return "direct-vulkan";
 }
@@ -286,16 +274,12 @@ bool ParseCanaryGraphicsBackend(std::string_view name,
     *backend = CanaryGraphicsBackend::kDirectVulkan;
     return true;
   }
-  if (name == "gles" || name == "opengl") {
-    *backend = CanaryGraphicsBackend::kOpenGlEs;
-    return true;
-  }
-  if (name == "direct3d9") {
+  if (name == "direct3d9" || name == "d3d9") {
     *backend = CanaryGraphicsBackend::kDirect3D9;
     return true;
   }
-  if (name == "auto" || name == "system") {
-    *backend = CanaryGraphicsBackend::kSystemEgl;
+  if (name == "d3d11" || name == "direct3d11") {
+    *backend = CanaryGraphicsBackend::kDirect3D11;
     return true;
   }
   return false;
@@ -632,8 +616,6 @@ CanaryResult StartCanary(const CanaryOptions& options) {
         log.find(kOutOfMemory) != log.npos
             ? std::string(kOutOfMemory)
         : !direct3d9.empty() ? "Direct3D 9: " + direct3d9
-        : log.find(graphics::kNoGles3Line) != log.npos
-            ? std::string(graphics::kNoGles3Reason)
             : "graphics canary exited with status " +
                   std::to_string(result.exit_code);
     if (driver_teardown_crash && log_error.empty() &&
