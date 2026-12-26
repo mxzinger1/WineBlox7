@@ -1,0 +1,288 @@
+#include "d3d11/b7d3d11_internal.h"
+
+namespace b7 {
+namespace {
+
+uint64_t g_next_pipe = 0x90000ULL;
+
+// --- Shader Modules (with FNV-1a hash ready for persistent DXBC cache) ---
+struct ShaderModuleCreateInfoHead {
+  uint32_t sType;
+  const void* pNext;
+  uint32_t flags;
+  size_t codeSize;
+  const uint32_t* pCode;
+};
+
+VkResult B7_VKAPI b7_vkCreateShaderModule(Device* /*dev*/,
+                                          const ShaderModuleCreateInfoHead* ci,
+                                          const void* /*alloc*/,
+                                          ShaderModule** out) {
+  auto* mod = new ShaderModule();
+  if (ci && ci->pCode && ci->codeSize > 0) {
+    mod->code_size = ci->codeSize;
+    mod->spirv_hash = HashBytes(ci->pCode, ci->codeSize);
+  }
+  *out = mod;
+  return VK_SUCCESS;
+}
+
+void B7_VKAPI b7_vkDestroyShaderModule(Device* /*dev*/, ShaderModule* mod,
+                                       const void* /*alloc*/) {
+  delete mod;
+}
+
+// --- Pipeline / RenderPass / Descriptor lightweight handles ---
+VkResult B7_VKAPI b7_vkCreatePipelineLayout(Device* /*d*/, const void* /*c*/,
+                                            const void* /*a*/, uint64_t* o) {
+  if (o) *o = g_next_pipe++;
+  return VK_SUCCESS;
+}
+void B7_VKAPI b7_vkDestroyPipelineLayout(Device* /*d*/, uint64_t /*h*/,
+                                         const void* /*a*/) {}
+
+VkResult B7_VKAPI b7_vkCreateRenderPass(Device* /*d*/, const void* /*c*/,
+                                        const void* /*a*/, uint64_t* o) {
+  if (o) *o = g_next_pipe++;
+  return VK_SUCCESS;
+}
+void B7_VKAPI b7_vkDestroyRenderPass(Device* /*d*/, uint64_t /*h*/,
+                                     const void* /*a*/) {}
+
+VkResult B7_VKAPI b7_vkCreateFramebuffer(Device* /*d*/, const void* /*c*/,
+                                         const void* /*a*/, uint64_t* o) {
+  if (o) *o = g_next_pipe++;
+  return VK_SUCCESS;
+}
+void B7_VKAPI b7_vkDestroyFramebuffer(Device* /*d*/, uint64_t /*h*/,
+                                      const void* /*a*/) {}
+
+VkResult B7_VKAPI b7_vkCreateGraphicsPipelines(Device* /*d*/, uint64_t /*cache*/,
+                                               uint32_t count,
+                                               const void* /*infos*/,
+                                               const void* /*alloc*/,
+                                               uint64_t* outs) {
+  for (uint32_t i = 0; i < count; ++i) outs[i] = g_next_pipe++;
+  return VK_SUCCESS;
+}
+void B7_VKAPI b7_vkDestroyPipeline(Device* /*d*/, uint64_t /*p*/,
+                                   const void* /*a*/) {}
+
+VkResult B7_VKAPI b7_vkCreateDescriptorSetLayout(Device* /*d*/, const void* /*c*/,
+                                                const void* /*a*/, uint64_t* o) {
+  if (o) *o = g_next_pipe++;
+  return VK_SUCCESS;
+}
+void B7_VKAPI b7_vkDestroyDescriptorSetLayout(Device* /*d*/, uint64_t /*h*/,
+                                              const void* /*a*/) {}
+
+VkResult B7_VKAPI b7_vkCreateDescriptorPool(Device* /*d*/, const void* /*c*/,
+                                            const void* /*a*/, uint64_t* o) {
+  if (o) *o = g_next_pipe++;
+  return VK_SUCCESS;
+}
+void B7_VKAPI b7_vkDestroyDescriptorPool(Device* /*d*/, uint64_t /*h*/,
+                                         const void* /*a*/) {}
+
+VkResult B7_VKAPI b7_vkCreateSampler(Device* /*d*/, const void* /*c*/,
+                                     const void* /*a*/, uint64_t* o) {
+  if (o) *o = g_next_pipe++;
+  return VK_SUCCESS;
+}
+void B7_VKAPI b7_vkDestroySampler(Device* /*d*/, uint64_t /*h*/,
+                                  const void* /*a*/) {}
+
+// --- Command Pool & Flat-Array Command Buffer Recorder ---
+VkResult B7_VKAPI b7_vkCreateCommandPool(Device* /*d*/, const void* /*c*/,
+                                         const void* /*a*/, uint64_t* o) {
+  if (o) *o = g_next_pipe++;
+  return VK_SUCCESS;
+}
+void B7_VKAPI b7_vkDestroyCommandPool(Device* /*d*/, uint64_t /*h*/,
+                                      const void* /*a*/) {}
+VkResult B7_VKAPI b7_vkResetCommandPool(Device* /*d*/, uint64_t /*h*/,
+                                        uint32_t /*flags*/) {
+  return VK_SUCCESS;
+}
+
+struct CmdBufAllocInfo {
+  uint32_t sType;
+  const void* pNext;
+  uint64_t commandPool;
+  uint32_t level;
+  uint32_t commandBufferCount;
+};
+
+VkResult B7_VKAPI b7_vkAllocateCommandBuffers(Device* dev,
+                                              const CmdBufAllocInfo* info,
+                                              CommandBuffer** outs) {
+  const uint32_t n = info ? info->commandBufferCount : 0;
+  for (uint32_t i = 0; i < n; ++i) {
+    auto* cb = new CommandBuffer();
+    cb->loader_magic = kIcdLoaderMagic;
+    cb->device = dev;
+    cb->commands.reserve(64);
+    outs[i] = cb;
+  }
+  return VK_SUCCESS;
+}
+
+void B7_VKAPI b7_vkFreeCommandBuffers(Device* /*d*/, uint64_t /*pool*/,
+                                      uint32_t count, CommandBuffer** cbs) {
+  for (uint32_t i = 0; i < count; ++i) delete cbs[i];
+}
+
+VkResult B7_VKAPI b7_vkBeginCommandBuffer(CommandBuffer* cb, const void* /*bi*/) {
+  if (!cb) return VK_ERROR_INITIALIZATION_FAILED;
+  cb->commands.clear();
+  cb->recording = true;
+  return VK_SUCCESS;
+}
+
+VkResult B7_VKAPI b7_vkEndCommandBuffer(CommandBuffer* cb) {
+  if (!cb) return VK_ERROR_INITIALIZATION_FAILED;
+  cb->recording = false;
+  return VK_SUCCESS;
+}
+
+VkResult B7_VKAPI b7_vkResetCommandBuffer(CommandBuffer* cb, uint32_t /*f*/) {
+  if (cb) {
+    cb->commands.clear();
+    cb->recording = false;
+  }
+  return VK_SUCCESS;
+}
+
+void B7_VKAPI b7_vkCmdBeginRenderPass(CommandBuffer* cb, const void* /*info*/,
+                                      uint32_t /*contents*/) {
+  if (cb) cb->commands.push_back({CmdOp::kBeginRenderPass, 0, 0, 0, 0, 0, 0});
+}
+void B7_VKAPI b7_vkCmdEndRenderPass(CommandBuffer* cb) {
+  if (cb) cb->commands.push_back({CmdOp::kEndRenderPass, 0, 0, 0, 0, 0, 0});
+}
+void B7_VKAPI b7_vkCmdBindPipeline(CommandBuffer* cb, uint32_t bind_point,
+                                   uint64_t pipeline) {
+  if (cb)
+    cb->commands.push_back({CmdOp::kBindPipeline, 0, bind_point, 0, 0, 0, pipeline});
+}
+void B7_VKAPI b7_vkCmdDraw(CommandBuffer* cb, uint32_t vert_count,
+                           uint32_t inst_count, uint32_t first_vert,
+                           uint32_t first_inst) {
+  if (cb)
+    cb->commands.push_back(
+        {CmdOp::kDraw, 0, vert_count, inst_count, first_vert, first_inst, 0});
+}
+void B7_VKAPI b7_vkCmdDrawIndexed(CommandBuffer* cb, uint32_t idx_count,
+                                  uint32_t inst_count, uint32_t first_idx,
+                                  int32_t vert_offset, uint32_t first_inst) {
+  if (cb) {
+    cb->commands.push_back({CmdOp::kDrawIndexed, 0, idx_count, inst_count,
+                            first_idx, static_cast<uint32_t>(vert_offset),
+                            first_inst});
+  }
+}
+
+void ReplayCommandBuffer(const CommandBuffer* cb) {
+  if (!cb) return;
+  for (const auto& cmd : cb->commands) {
+    switch (cmd.op) {
+      case CmdOp::kBeginRenderPass:
+      case CmdOp::kEndRenderPass:
+      case CmdOp::kBindPipeline:
+      case CmdOp::kDraw:
+      case CmdOp::kDrawIndexed:
+      default:
+        // Direct ID3D11DeviceContext dispatch plugs in per-op here.
+        break;
+    }
+  }
+}
+
+struct SubmitInfoHead {
+  uint32_t sType;
+  const void* pNext;
+  uint32_t waitSemaphoreCount;
+  const uint64_t* pWaitSemaphores;
+  const uint32_t* pWaitDstStageMask;
+  uint32_t commandBufferCount;
+  const CommandBuffer* const* pCommandBuffers;
+};
+
+VkResult B7_VKAPI b7_vkQueueSubmit(Queue* /*q*/, uint32_t submit_count,
+                                   const SubmitInfoHead* submits,
+                                   uint64_t /*fence*/) {
+  for (uint32_t i = 0; i < submit_count; ++i) {
+    for (uint32_t j = 0; j < submits[i].commandBufferCount; ++j) {
+      ReplayCommandBuffer(submits[i].pCommandBuffers[j]);
+    }
+  }
+  return VK_SUCCESS;
+}
+
+}  // namespace
+
+PFN_vkVoidFunction ResolvePipelineProc(const char* name) {
+  if (std::strcmp(name, "vkCreateShaderModule") == 0)
+    return reinterpret_cast<PFN_vkVoidFunction>(&b7_vkCreateShaderModule);
+  if (std::strcmp(name, "vkDestroyShaderModule") == 0)
+    return reinterpret_cast<PFN_vkVoidFunction>(&b7_vkDestroyShaderModule);
+  if (std::strcmp(name, "vkCreatePipelineLayout") == 0)
+    return reinterpret_cast<PFN_vkVoidFunction>(&b7_vkCreatePipelineLayout);
+  if (std::strcmp(name, "vkDestroyPipelineLayout") == 0)
+    return reinterpret_cast<PFN_vkVoidFunction>(&b7_vkDestroyPipelineLayout);
+  if (std::strcmp(name, "vkCreateRenderPass") == 0)
+    return reinterpret_cast<PFN_vkVoidFunction>(&b7_vkCreateRenderPass);
+  if (std::strcmp(name, "vkDestroyRenderPass") == 0)
+    return reinterpret_cast<PFN_vkVoidFunction>(&b7_vkDestroyRenderPass);
+  if (std::strcmp(name, "vkCreateFramebuffer") == 0)
+    return reinterpret_cast<PFN_vkVoidFunction>(&b7_vkCreateFramebuffer);
+  if (std::strcmp(name, "vkDestroyFramebuffer") == 0)
+    return reinterpret_cast<PFN_vkVoidFunction>(&b7_vkDestroyFramebuffer);
+  if (std::strcmp(name, "vkCreateGraphicsPipelines") == 0)
+    return reinterpret_cast<PFN_vkVoidFunction>(&b7_vkCreateGraphicsPipelines);
+  if (std::strcmp(name, "vkDestroyPipeline") == 0)
+    return reinterpret_cast<PFN_vkVoidFunction>(&b7_vkDestroyPipeline);
+  if (std::strcmp(name, "vkCreateDescriptorSetLayout") == 0)
+    return reinterpret_cast<PFN_vkVoidFunction>(&b7_vkCreateDescriptorSetLayout);
+  if (std::strcmp(name, "vkDestroyDescriptorSetLayout") == 0)
+    return reinterpret_cast<PFN_vkVoidFunction>(&b7_vkDestroyDescriptorSetLayout);
+  if (std::strcmp(name, "vkCreateDescriptorPool") == 0)
+    return reinterpret_cast<PFN_vkVoidFunction>(&b7_vkCreateDescriptorPool);
+  if (std::strcmp(name, "vkDestroyDescriptorPool") == 0)
+    return reinterpret_cast<PFN_vkVoidFunction>(&b7_vkDestroyDescriptorPool);
+  if (std::strcmp(name, "vkCreateSampler") == 0)
+    return reinterpret_cast<PFN_vkVoidFunction>(&b7_vkCreateSampler);
+  if (std::strcmp(name, "vkDestroySampler") == 0)
+    return reinterpret_cast<PFN_vkVoidFunction>(&b7_vkDestroySampler);
+  if (std::strcmp(name, "vkCreateCommandPool") == 0)
+    return reinterpret_cast<PFN_vkVoidFunction>(&b7_vkCreateCommandPool);
+  if (std::strcmp(name, "vkDestroyCommandPool") == 0)
+    return reinterpret_cast<PFN_vkVoidFunction>(&b7_vkDestroyCommandPool);
+  if (std::strcmp(name, "vkResetCommandPool") == 0)
+    return reinterpret_cast<PFN_vkVoidFunction>(&b7_vkResetCommandPool);
+  if (std::strcmp(name, "vkAllocateCommandBuffers") == 0)
+    return reinterpret_cast<PFN_vkVoidFunction>(&b7_vkAllocateCommandBuffers);
+  if (std::strcmp(name, "vkFreeCommandBuffers") == 0)
+    return reinterpret_cast<PFN_vkVoidFunction>(&b7_vkFreeCommandBuffers);
+  if (std::strcmp(name, "vkBeginCommandBuffer") == 0)
+    return reinterpret_cast<PFN_vkVoidFunction>(&b7_vkBeginCommandBuffer);
+  if (std::strcmp(name, "vkEndCommandBuffer") == 0)
+    return reinterpret_cast<PFN_vkVoidFunction>(&b7_vkEndCommandBuffer);
+  if (std::strcmp(name, "vkResetCommandBuffer") == 0)
+    return reinterpret_cast<PFN_vkVoidFunction>(&b7_vkResetCommandBuffer);
+  if (std::strcmp(name, "vkCmdBeginRenderPass") == 0)
+    return reinterpret_cast<PFN_vkVoidFunction>(&b7_vkCmdBeginRenderPass);
+  if (std::strcmp(name, "vkCmdEndRenderPass") == 0)
+    return reinterpret_cast<PFN_vkVoidFunction>(&b7_vkCmdEndRenderPass);
+  if (std::strcmp(name, "vkCmdBindPipeline") == 0)
+    return reinterpret_cast<PFN_vkVoidFunction>(&b7_vkCmdBindPipeline);
+  if (std::strcmp(name, "vkCmdDraw") == 0)
+    return reinterpret_cast<PFN_vkVoidFunction>(&b7_vkCmdDraw);
+  if (std::strcmp(name, "vkCmdDrawIndexed") == 0)
+    return reinterpret_cast<PFN_vkVoidFunction>(&b7_vkCmdDrawIndexed);
+  if (std::strcmp(name, "vkQueueSubmit") == 0)
+    return reinterpret_cast<PFN_vkVoidFunction>(&b7_vkQueueSubmit);
+  return nullptr;
+}
+
+}  // namespace b7
