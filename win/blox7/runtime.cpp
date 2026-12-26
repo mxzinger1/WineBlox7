@@ -762,6 +762,7 @@ std::wstring graphics_backend(const Paths& paths) {
   if (backend.empty() || uses_vulkan(backend) || (!kDirect3D9Included && backend == L"direct3d9")) return L"Vulkan";
   if (backend == L"opengl" || backend == L"gles" || backend == L"system") return L"OpenGL ES";
   if (backend == L"direct3d9") return L"Direct3D 9";
+  if (backend == L"d3d11" || backend == L"direct3d11") return L"Direct3D 11";.
   if (backend == L"auto") return L"Auto renderer";
   return backend;
 }
