@@ -62,8 +62,8 @@ bool ApplyGraphicsLaunchPolicy(const RuntimeConfig& config,
 
   if (direct_d3d11) {
     // Force Vulkan loader to route exclusively through our D3D11 ICD shim.
-    if (!SetDefault("VK_ICD_FILENAMES", "b7d3d11_icd.json", error) ||
-        !SetDefault("VK_DRIVER_FILES", "b7d3d11_icd.json", error)) {
+    if (!SetDefault("VK_ICD_FILENAMES", "d3d11_icd.json", error) ||
+        !SetDefault("VK_DRIVER_FILES", "d3d11_icd.json", error)) {
       return false;
     }
   }
