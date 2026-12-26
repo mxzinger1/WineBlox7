@@ -61,7 +61,10 @@ VkResult B7_VKAPI b7_vkGetPhysicalDeviceSurfacePresentModesKHR(
 }
 
 void B7_VKAPI b7_vkDestroySurfaceKHR(Instance* /*inst*/, uint64_t /*surface*/,
-                                     const void* /*alloc*/) {}
+                                     const void* /*alloc*/) {
+  std::fprintf(stderr, "[b7d3d11] vkDestroySurfaceKHR\n");
+  std::fflush(stderr);
+}
 
 VkResult B7_VKAPI b7_vkCreateSwapchainKHR(Device* /*dev*/, const void* /*ci*/,
                                           const void* /*alloc*/,
@@ -70,11 +73,14 @@ VkResult B7_VKAPI b7_vkCreateSwapchainKHR(Device* /*dev*/, const void* /*ci*/,
   *out = sc;
   std::fprintf(stderr, "[b7d3d11] vkCreateSwapchainKHR -> %ux%u (%u images)\n",
                sc->width, sc->height, sc->image_count);
+  std::fflush(stderr);
   return VK_SUCCESS;
 }
 
 void B7_VKAPI b7_vkDestroySwapchainKHR(Device* /*dev*/, Swapchain* sc,
                                        const void* /*alloc*/) {
+  std::fprintf(stderr, "[b7d3d11] vkDestroySwapchainKHR\n");
+  std::fflush(stderr);
   delete sc;
 }
 
@@ -88,7 +94,7 @@ VkResult B7_VKAPI b7_vkGetSwapchainImagesKHR(Device* /*dev*/, Swapchain* sc,
   }
   const uint32_t write = *count < sc->image_count ? *count : sc->image_count;
   for (uint32_t i = 0; i < write; ++i) {
-    images[i] = 0xSC0000ULL + i;
+    images[i] = 0x5C0000ULL + i;  // Fixed hex literal (was 0xSC0000ULL)
   }
   *count = write;
   return VK_SUCCESS;
@@ -106,6 +112,13 @@ VkResult B7_VKAPI b7_vkAcquireNextImageKHR(Device* /*dev*/, Swapchain* sc,
 }
 
 VkResult B7_VKAPI b7_vkQueuePresentKHR(Queue* /*q*/, const void* /*info*/) {
+  static uint64_t frame_count = 0;
+  ++frame_count;
+  if (frame_count == 1 || frame_count % 60 == 0) {
+    std::fprintf(stderr, "[b7d3d11] vkQueuePresentKHR running (frame #%llu)\n",
+                 static_cast<unsigned long long>(frame_count));
+    std::fflush(stderr);
+  }
   // IDXGISwapChain::Present(sync_interval, 0) hooks right here when hwnd is bound.
   return VK_SUCCESS;
 }
