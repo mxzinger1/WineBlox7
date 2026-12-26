@@ -206,7 +206,7 @@ void held_manifest_keeps_roblox(const fs::path& root) {
   paths.runtime_launcher = paths.runtime_binary;
   blox7::update::UpdateRequest request;
   request.startup_preflight = true;
-  request.canary_graphics_backend = blox7::update::CanaryGraphicsBackend::kOpenGlEs;
+  request.canary_graphics_backend = blox7::update::CanaryGraphicsBackend::kDirectVulkan;
   const auto launched = blox7::update::RunUpdate(paths, request);
   std::printf("     %s%s\n", launched.error.c_str(), launched.message.c_str());
   check(launched && launched.message.find("remains installed") != std::string::npos,
