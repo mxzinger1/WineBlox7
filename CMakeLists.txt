@@ -475,5 +475,3 @@ install(TARGETS b7d3d11
 install(FILES "${CMAKE_SOURCE_DIR}/src/d3d11/d3d11_icd.json"
   DESTINATION d3d11
 )
-
-
