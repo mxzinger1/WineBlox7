@@ -41,12 +41,15 @@ bool ApplyGraphicsLaunchPolicy(const RuntimeConfig& config,
     return false;
   }
 
-  const bool direct_vulkan =
+   const bool direct_vulkan =
       config.graphics_backend() == GraphicsBackend::kVulkan;
+  const bool direct_d3d11 =
+      config.graphics_backend() == GraphicsBackend::kDirect3D11;
+
   if (!SetValue("BLOX7_GRAPHICS_BACKEND",
                 config.graphics_backend_name(), error) ||
       !SetValue("BLOX7_PRELOAD_VULKAN_SHIM",
-                direct_vulkan ? "1" : "0", error) ||
+                (direct_vulkan || direct_d3d11) ? "1" : "0", error) ||
       !SetDefault("BLOX7_REQUIRE_REAL_GRAPHICS", "1", error)) {
     return false;
   }
@@ -56,8 +59,15 @@ bool ApplyGraphicsLaunchPolicy(const RuntimeConfig& config,
                   error)) {
     return false;
   }
+
+  if (direct_d3d11) {
+    // Force Vulkan loader to route exclusively through our D3D11 ICD shim.
+    if (!SetDefault("VK_ICD_FILENAMES", "b7d3d11_icd.json", error) ||
+        !SetDefault("VK_DRIVER_FILES", "b7d3d11_icd.json", error)) {
+      return false;
+    }
+  }
   return true;
 }
-
 }  // namespace runtime
 }  // namespace blox7
