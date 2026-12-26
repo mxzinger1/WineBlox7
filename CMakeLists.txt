@@ -465,3 +465,26 @@ add_library(b7d3d11 SHARED
   src/d3d11/b7vk_swapchain.cpp
   src/d3d11/b7vk_pipeline.cpp
 )
+target_include_directories(b7d3d11 PRIVATE include src)
+blox7_apply_compile_options(b7d3d11)
+add_dependencies(blox7 b7d3d11)
+
+set(BLOX7_D3D11_INSTALL_DIR "/mnt/c/users/xuser/AppData/Local/Blox7/runtime/d3d11"
+  CACHE PATH "Install directory for libb7d3d11.so and b7d3d11_icd.json"
+)
+
+file(GENERATE
+  OUTPUT "${CMAKE_BINARY_DIR}/b7d3d11_icd.json"
+  CONTENT "{\n  \"file_format_version\": \"1.0.0\",\n  \"ICD\": {\n    \"library_path\": \"${BLOX7_D3D11_INSTALL_DIR}/libb7d3d11.so\",\n    \"api_version\": \"1.1.0\"\n  }\n}\n"
+)
+
+add_custom_command(TARGET b7d3d11 POST_BUILD
+  COMMAND ${CMAKE_COMMAND} -E make_directory "${BLOX7_D3D11_INSTALL_DIR}"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different
+    "$<TARGET_FILE:b7d3d11>"
+    "${BLOX7_D3D11_INSTALL_DIR}/libb7d3d11.so"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different
+    "${CMAKE_BINARY_DIR}/b7d3d11_icd.json"
+    "${BLOX7_D3D11_INSTALL_DIR}/b7d3d11_icd.json"
+  COMMENT "Installing libb7d3d11.so and b7d3d11_icd.json to ${BLOX7_D3D11_INSTALL_DIR}"
+)
