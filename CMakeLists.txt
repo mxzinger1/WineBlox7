@@ -472,7 +472,7 @@ add_dependencies(blox7 b7d3d11)
 install(TARGETS b7d3d11
   LIBRARY DESTINATION d3d11
 )
-install(FILES "${CMAKE_SOURCE_DIR}/src/d3d11/b7d3d11_icd.json"
+install(FILES "${CMAKE_SOURCE_DIR}/src/d3d11/d3d11_icd.json"
   DESTINATION d3d11
 )
 
