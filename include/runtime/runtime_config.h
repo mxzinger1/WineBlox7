@@ -19,6 +19,7 @@ enum class GraphicsBackend {
   kSystem,
   kVulkan,
   kDirect3D9,
+kDirect3D11,
   kUnknown,
 };
 
