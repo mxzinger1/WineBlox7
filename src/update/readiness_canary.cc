@@ -611,6 +611,26 @@ CanaryResult StartCanary(const CanaryOptions& options) {
                      "  [update] graphics canary presented first frame; "
                      "waiting for shutdown\n");
       }
+      // Wine/Winlator fix: child can finish with exit_status=0 while waitpid
+      // never observes it (e.g. ppid=1 reparenting).
+      std::string valid_err;
+      if (present_seen &&
+          log_so_far.find("[diagnostic] native runtime exit_status=0") !=
+              std::string::npos &&
+          ValidateReadinessLog(options.graphics_backend, log_so_far,
+                               &valid_err)) {
+        std::fprintf(stderr,
+                     "  [update] graphics canary finished cleanly in log; "
+                     "proceeding\n");
+        kill(child, SIGTERM);
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        if (waitpid(child, &status, WNOHANG) == 0) {
+          kill(child, SIGKILL);
+          (void)waitpid(child, &status, 0);
+        }
+        status = 0;
+        break;
+      }
     }
     if (now >= next_heartbeat) {
       next_heartbeat = now + std::chrono::seconds(15);
