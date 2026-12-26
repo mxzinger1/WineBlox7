@@ -686,6 +686,7 @@ void remove_old_runtimes(const Paths& paths) {
   do {
     const std::wstring name = found.cFileName;
     if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && name != L"." && name != L".." && name != payload_id() &&
+        name != L"d3d11" && !still_unpacking(name))
         !still_unpacking(name))
       old.push_back(dir + L"\\" + name);
   } while (FindNextFileW(search, &found));
