@@ -204,7 +204,7 @@ RuntimeConfig RuntimeConfig::FromEnvironment(const Environment& environment) {
       "BLOX7_GRAPHICS_BACKEND", "direct-vulkan");
   config.graphics_backend_ =
       ParseGraphicsBackend(config.graphics_backend_name_);
-    if (config.graphics_backend_ == GraphicsBackend::kVulkan &&
+  if (config.graphics_backend_ == GraphicsBackend::kVulkan &&
       (config.graphics_backend_name_.empty() ||
        config.graphics_backend_name_ == "auto" ||
        config.graphics_backend_name_ == "vulkan" ||
@@ -358,10 +358,14 @@ RuntimeConfig RuntimeConfig::FromEnvironment(const Environment& environment) {
 
 GraphicsBackend RuntimeConfig::ParseGraphicsBackend(std::string_view name) {
   if (name.empty() || name == "auto" || name == "vulkan" ||
-      name == "native-vulkan" || name == "direct-vulkan" ||
-      name == "direct3d9" || name == "d3d9" || name == "direct3d11" ||
-      name == "d3d11") {
+      name == "native-vulkan" || name == "direct-vulkan") {
     return GraphicsBackend::kVulkan;
+  }
+  if (name == "direct3d9" || name == "d3d9") {
+    return GraphicsBackend::kDirect3D9;
+  }
+  if (name == "direct3d11" || name == "d3d11") {
+    return GraphicsBackend::kDirect3D11;
   }
   return GraphicsBackend::kUnknown;
 }
