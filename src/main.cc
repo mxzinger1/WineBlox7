@@ -547,6 +547,8 @@ int main(int argc, char* argv[]) {
   }
   const bool direct3d9 = runtime_config.config.graphics_backend() ==
                          blox7::runtime::GraphicsBackend::kDirect3D9;
+    const bool direct3d11 = runtime_config.config.graphics_backend() ==
+                          blox7::runtime::GraphicsBackend::kDirect3D11;
   std::future<blox7::runtime::Direct3D9StartResult> direct3d9_start;
   blox7::runtime::MemoryLimitWatchdog memory_limit_watchdog;
   const bool use_memory_limit =
