@@ -64,6 +64,35 @@ std::string card_id(const GraphicsCard& card) {
   return id;
 }
 
+std::vector<GraphicsCard> dxgi_cards() {
+  std::vector<GraphicsCard> cards;
+  HMODULE dxgi = system_library(L"dxgi.dll");
+  using CreateFactory = HRESULT(WINAPI*)(REFIID, void**);
+  const auto create = dxgi ? reinterpret_cast<CreateFactory>(GetProcAddress(dxgi, "CreateDXGIFactory")) : nullptr;
+  IDXGIFactory* factory = nullptr;
+  if (!create || FAILED(create(__uuidof(IDXGIFactory), reinterpret_cast<void**>(&factory)))) return cards;
+  IDXGIAdapter* adapter = nullptr;
+  for (UINT i = 0; SUCCEEDED(factory->EnumAdapters(i, &adapter)); ++i) {
+    DXGI_ADAPTER_DESC desc{};
+    if (SUCCEEDED(adapter->GetDesc(&desc))) {
+      GraphicsCard card;
+      card.vendor = desc.VendorId;
+      card.device = desc.DeviceId;
+      card.name = desc.Description;
+      card.provider = L"DXGI";
+      card.service = L"dxgi";
+      card.has_driver = true;
+      LARGE_INTEGER version{};
+      if (FAILED(adapter->CheckInterfaceSupport(__uuidof(ID3D10Device), &version)))
+        card.too_old = true;
+      cards.push_back(card);
+    }
+    adapter->Release();
+  }
+  factory->Release();
+  return cards;
+}
+
 }  // namespace
 
 void mark_cards_without_directx10(std::vector<GraphicsCard>* cards) {
@@ -135,6 +164,7 @@ std::vector<GraphicsCard> listed_cards() {
 
 std::vector<GraphicsCard> graphics_cards() {
   std::vector<GraphicsCard> cards = listed_cards();
+  if (cards.empty()) return dxgi_cards();
   mark_cards_without_directx10(&cards);
   return cards;
 }
