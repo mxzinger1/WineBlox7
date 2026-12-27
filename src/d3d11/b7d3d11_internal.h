@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -107,6 +108,7 @@ struct Swapchain {
   uint32_t format = 44;  // VK_FORMAT_B8G8R8A8_UNORM
   void* hwnd = nullptr;
   void* dxgi_swapchain = nullptr;
+  void* rtv = nullptr;
 };
 
 struct ShaderModule {
