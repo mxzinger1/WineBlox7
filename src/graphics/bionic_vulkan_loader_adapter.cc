@@ -403,7 +403,7 @@ bool EnsureInitialized() {
     if (lib_dir != nullptr && lib_dir[0] != '\0') {
       const std::string d3d11_path =
           std::string(lib_dir) + "/../../d3d11/libb7d3d11.so";
-      void* handle = ::dlopen(d3d11_path.c_str(), RTLD_NOW | RTLD_LOCAL);
+      void* handle = ::dlopen(d3d11_path.c_str(), RTLD_NOW | RTLD_GLOBAL);
       if (handle != nullptr) {
         auto proc = reinterpret_cast<PFN_vkGetInstanceProcAddr>(
             ::dlsym(handle, "vk_icdGetInstanceProcAddr"));
