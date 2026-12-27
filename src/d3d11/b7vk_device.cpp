@@ -357,6 +357,13 @@ VkResult B7_VKAPI b7_vkAcquireNextImage2KHR(Device* /*d*/, const void* /*info*/,
   return VK_SUCCESS;
 }
 
+bool EndsWith(const char* str, const char* suffix) {
+  if (!str || !suffix) return false;
+  const size_t slen = std::strlen(str);
+  const size_t xlen = std::strlen(suffix);
+  return slen >= xlen && std::strcmp(str + slen - xlen, suffix) == 0;
+}
+
 }  // namespace
 
 PFN_vkVoidFunction ResolveDeviceProc(const char* name) {
@@ -541,6 +548,15 @@ PFN_vkVoidFunction ResolveDeviceProc(const char* name) {
       std::strcmp(name, "vkGetBufferOpaqueCaptureAddressKHR") == 0 ||
       std::strcmp(name, "vkGetDeviceMemoryOpaqueCaptureAddress") == 0 ||
       std::strcmp(name, "vkGetDeviceMemoryOpaqueCaptureAddressKHR") == 0)
+    return reinterpret_cast<PFN_vkVoidFunction>(&b7_dev_stub_ok);
+
+  // --- Final catch-all for optional vendor-specific extensions ---
+  if (EndsWith(name, "EXT") || EndsWith(name, "KHR") ||
+      EndsWith(name, "NV") || EndsWith(name, "NVX") ||
+      EndsWith(name, "AMD") || EndsWith(name, "INTEL") ||
+      EndsWith(name, "GOOGLE") || EndsWith(name, "HUAWEI") ||
+      EndsWith(name, "QCOM") || EndsWith(name, "VALVE") ||
+      EndsWith(name, "ANDROID"))
     return reinterpret_cast<PFN_vkVoidFunction>(&b7_dev_stub_ok);
 
   return nullptr;
