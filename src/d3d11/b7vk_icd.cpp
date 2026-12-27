@@ -45,9 +45,11 @@ PFN_vkVoidFunction ResolveAll(const char* name) {
   if (std::strcmp(name, "vkGetDeviceProcAddr") == 0)
     return reinterpret_cast<PFN_vkVoidFunction>(&b7_vkGetDeviceProcAddr);
 
-  if (auto fn = ResolveDeviceProc(name)) return fn;
+  // Specific resolvers first so ResolveDeviceProc's catch-all prefix stubs
+  // never shadow real swapchain/pipeline/destroy implementations.
   if (auto fn = ResolveSwapchainProc(name)) return fn;
   if (auto fn = ResolvePipelineProc(name)) return fn;
+  if (auto fn = ResolveDeviceProc(name)) return fn;
 
   std::fprintf(stderr, "[b7d3d11] Unhandled GetProcAddr: %s\n", name);
   return nullptr;
