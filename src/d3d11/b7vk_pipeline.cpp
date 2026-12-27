@@ -231,6 +231,30 @@ VkResult B7_VKAPI b7_vkQueueSubmit(Queue* /*q*/, uint32_t submit_count,
   return VK_SUCCESS;
 }
 
+// --- Temporary host-backed vkMapMemory stub ---
+// Gives Roblox a valid writable buffer pointer so it stops jumping to 0x0.
+// Replace with real DeviceMemory->host_ptr backing in the memory file next.
+VkResult B7_VKAPI b7_vkMapMemory(Device* /*d*/, uint64_t /*memory*/,
+                                 uint64_t offset, uint64_t size,
+                                 uint32_t /*flags*/, void** ppData) {
+  static uint8_t* g_staging = nullptr;
+  static constexpr size_t kStagingSize = 16 * 1024 * 1024;  // 16 MiB
+  if (!ppData) return VK_SUCCESS;
+  if (!g_staging) {
+    g_staging = static_cast<uint8_t*>(std::calloc(1, kStagingSize));
+  }
+  if (!g_staging) {
+    *ppData = nullptr;
+    return VK_ERROR_OUT_OF_HOST_MEMORY;
+  }
+  const size_t safe_off =
+      (offset < kStagingSize && (size == UINT64_MAX || offset + size <= kStagingSize))
+          ? static_cast<size_t>(offset)
+          : 0;
+  *ppData = g_staging + safe_off;
+  return VK_SUCCESS;
+}
+
 // --- No-op / minimal stubs to prevent null-pointer jumps ---
 VkResult B7_VKAPI b7_stub_ok() { return VK_SUCCESS; }
 void B7_VKAPI b7_stub_void() {}
@@ -340,6 +364,10 @@ PFN_vkVoidFunction ResolvePipelineProc(const char* name) {
     return reinterpret_cast<PFN_vkVoidFunction>(&b7_vkCmdDrawIndexed);
   if (std::strcmp(name, "vkQueueSubmit") == 0)
     return reinterpret_cast<PFN_vkVoidFunction>(&b7_vkQueueSubmit);
+
+  // Memory
+  if (std::strcmp(name, "vkMapMemory") == 0)
+    return reinterpret_cast<PFN_vkVoidFunction>(&b7_vkMapMemory);
 
   // Descriptors
   if (std::strcmp(name, "vkAllocateDescriptorSets") == 0)
