@@ -442,7 +442,7 @@ def build_bridges():
     subprocess.check_call([
         CLANGXX, '--target=x86_64-linux-android28', '-std=c++17', '-O2', '-fPIC', '-shared',
         '-fuse-ld=lld', '-Wl,-soname,libb7d3d11.so', '-Wl,-z,now',
-        f'-I{root}/include', f'-I{root}/src', f'-I{VULKAN_HEADERS}/include',
+        f'-I{root}', f'-I{root}/include', f'-I{root}/src', f'-I{VULKAN_HEADERS}/include',
         os.path.join(OUT, 'libc.so'), '-lc++_static', '-lc++abi',
         '-o', d3d11_out, *d3d11_srcs
     ])
