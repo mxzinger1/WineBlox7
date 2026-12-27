@@ -414,6 +414,29 @@ bool EnsureInitialized() {
         }
         if (proc != nullptr) {
           state.host_get_instance_proc_addr = proc;
+
+          // Wire up Windows host D3D11 callbacks into libb7d3d11.so
+          using SetCallbacksFn = void (*)(const B7D3D11HostCallbacks*);
+          using FillCallbacksFn = void (*)(B7D3D11HostCallbacks*);
+
+          auto set_cb = reinterpret_cast<SetCallbacksFn>(
+              ::dlsym(handle, "b7_SetD3D11HostCallbacks"));
+          auto fill_cb =
+              ResolveProcessFunction<FillCallbacksFn>("B7D3D11Host_FillCallbacks");
+
+          if (set_cb != nullptr && fill_cb != nullptr) {
+            B7D3D11HostCallbacks callbacks{};
+            fill_cb(&callbacks);
+            set_cb(&callbacks);
+            std::fprintf(stderr,
+                         "  [vulkan] wired D3D11 host callbacks into libb7d3d11.so\n");
+          } else {
+            std::fprintf(stderr,
+                         "  [vulkan] D3D11 host callbacks not resolved (set=%d fill=%d)\n",
+                         set_cb != nullptr ? 1 : 0,
+                         fill_cb != nullptr ? 1 : 0);
+          }
+
           std::fprintf(stderr, "  [vulkan] loaded D3D11 ICD from %s\n",
                        d3d11_path.c_str());
         } else {
