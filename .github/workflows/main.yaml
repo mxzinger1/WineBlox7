@@ -252,17 +252,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-ChildItem "win/out/*.so*"
 
-      - name: Cache Build Outputs (Runtime & Objects)
-        uses: actions/cache@v4
-        with:
-          path: |
-            win/out/runtime
-            win/out/obj
-          key: blox7-runtime-${{ runner.os }}-${{ hashFiles('win/tools/runtime-build.py', 'win/tools/build.py') }}-${{ github.sha }}
-          restore-keys: |
-            blox7-runtime-${{ runner.os }}-${{ hashFiles('win/tools/runtime-build.py', 'win/tools/build.py') }}-
-            blox7-runtime-${{ runner.os }}-
-
       - name: Build Android Runtime
         run: python win/tools/runtime-build.py
 
