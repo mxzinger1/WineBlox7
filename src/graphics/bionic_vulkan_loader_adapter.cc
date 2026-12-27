@@ -419,7 +419,7 @@ bool EnsureInitialized() {
           using SetCallbacksFn = void (*)(const B7D3D11HostCallbacks*);
           using FillCallbacksFn = void (*)(B7D3D11HostCallbacks*);
 
-                    auto set_cb = reinterpret_cast<SetCallbacksFn>(
+                              auto set_cb = reinterpret_cast<SetCallbacksFn>(
               ::dlsym(handle, "b7_SetD3D11HostCallbacks"));
           auto fill_cb = reinterpret_cast<FillCallbacksFn>(
               ::dlsym(handle, "B7D3D11Host_FillCallbacks"));
