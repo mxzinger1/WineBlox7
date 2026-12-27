@@ -1,6 +1,7 @@
 #include "blox7/graphics/android_vulkan_wsi_adapter.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <string_view>
 
 namespace blox7 {
@@ -115,39 +116,38 @@ AndroidVulkanResult AndroidVulkanWsiAdapter::CreateAndroidSurface(
   if (surface != nullptr) {
     *surface = VkSurfaceKHR{};
   }
+  if (host_wsi_ == nullptr) {
+    return kAndroidVulkanErrorInitializationFailed;
+  }
 
   // Try resolving vkCreateWin32SurfaceKHR directly from the active ICD first
   // so custom backends (like libb7d3d11.so) never route into winevulkan thunks.
   using PFN_vkCreateWin32SurfaceKHR = VkResult(VKAPI_CALL*)(
       VkInstance, const void*, const VkAllocationCallbacks*, VkSurfaceKHR*);
   if (instance != VK_NULL_HANDLE) {
-    auto fn = reinterpret_cast<PFN_vkCreateWin32SurfaceKHR>(
-        vkGetInstanceProcAddr(instance, "vkCreateWin32SurfaceKHR"));
-    if (fn != nullptr) {
-      struct Win32SurfaceCI {
-        uint32_t sType;      // VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR
-        const void* pNext;
-        uint32_t flags;
-        void* hinstance;
-        void* hwnd;
-      };
-      Win32SurfaceCI ci{};
-      ci.sType = 1000009000;  // VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR
-      ci.hwnd = nullptr;      // b7vk_swapchain falls back to GetActiveWindow()/GetForegroundWindow()
-#if defined(_WIN32)
-      ci.hwnd = GetActiveWindow();
-      if (!ci.hwnd) ci.hwnd = GetForegroundWindow();
-#endif
-      VkResult res = fn(instance, &ci, allocator, surface);
-      if (res == VK_SUCCESS) {
-        return kAndroidVulkanSuccess;
+    auto get_proc = host_wsi_->GetInstanceProcAddress();
+    if (get_proc != nullptr) {
+      auto fn = reinterpret_cast<PFN_vkCreateWin32SurfaceKHR>(
+          get_proc(instance, "vkCreateWin32SurfaceKHR"));
+      if (fn != nullptr) {
+        struct Win32SurfaceCI {
+          uint32_t sType;  // VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR
+          const void* pNext;
+          uint32_t flags;
+          void* hinstance;
+          void* hwnd;
+        };
+        Win32SurfaceCI ci{};
+        ci.sType = 1000009000;  // VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR
+        ci.hwnd = nullptr;      // b7vk_swapchain falls back to GetActiveWindow()/GetForegroundWindow()
+        VkResult res = fn(instance, &ci, allocator, surface);
+        if (res == VK_SUCCESS) {
+          return kAndroidVulkanSuccess;
+        }
       }
     }
   }
 
-  if (host_wsi_ == nullptr) {
-    return kAndroidVulkanErrorInitializationFailed;
-  }
   Status status = host_wsi_->CreateSurface(instance, allocator, surface);
   if (__builtin_expect(status.ok(), 1)) {
     return kAndroidVulkanSuccess;
