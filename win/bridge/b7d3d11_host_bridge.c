@@ -1,5 +1,18 @@
 #include <stdint.h>
-#include "bridge_common.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+extern void* __w32_pe_open(const char* name);
+extern void* __w32_pe_symbol(void* module, const char* name);
+
+#ifdef __cplusplus
+}
+#endif
+
+#define BRIDGE_MS __attribute__((ms_abi))
+#define BRIDGE_EXPORT __attribute__((visibility("default")))
 
 typedef int32_t (BRIDGE_MS* b7_create_sc_ms_fn)(void* hwnd, uint32_t width, uint32_t height, void** out_sc);
 typedef int32_t (BRIDGE_MS* b7_present_ms_fn)(void* sc);
@@ -45,6 +58,9 @@ static void wrap_destroy_swapchain(void* sc) {
   if (g_ms_destroy) g_ms_destroy(sc);
 }
 
+#ifdef __cplusplus
+extern "C"
+#endif
 BRIDGE_EXPORT void B7D3D11Host_FillCallbacks(B7D3D11HostCallbacks* out) {
   if (!out || !load_host_dll()) return;
   out->create_swapchain  = wrap_create_swapchain;
