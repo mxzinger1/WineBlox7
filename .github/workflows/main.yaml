@@ -30,8 +30,18 @@ jobs:
       - name: Install Build Tools (CMake, Ninja, NASM, Meson)
         shell: pwsh
         run: |
-          choco install cmake ninja nasm -y
-          pip install meson
+          if (-not (Get-Command cmake -ErrorAction SilentlyContinue)) {
+            choco install cmake -y --no-progress
+          }
+          $toInstall = @()
+          if (-not (Test-Path "C:\ProgramData\chocolatey\bin\ninja.exe")) { $toInstall += "ninja" }
+          if (-not (Test-Path "C:\Program Files\NASM\nasm.exe")) { $toInstall += "nasm" }
+          if ($toInstall.Count -gt 0) {
+            choco install $toInstall -y --no-progress
+          }
+          if (-not (Get-Command meson -ErrorAction SilentlyContinue)) {
+            python -m pip install --upgrade --no-cache-dir meson
+          }
           "C:\Program Files\CMake\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           "C:\ProgramData\chocolatey\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           "C:\Program Files\NASM" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
@@ -241,6 +251,17 @@ jobs:
           python win/tools/build.py webview
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-ChildItem "win/out/*.so*"
+
+      - name: Cache Build Outputs (Runtime & Objects)
+        uses: actions/cache@v4
+        with:
+          path: |
+            win/out/runtime
+            win/out/obj
+          key: blox7-runtime-${{ runner.os }}-${{ hashFiles('win/tools/runtime-build.py', 'win/tools/build.py') }}-${{ github.sha }}
+          restore-keys: |
+            blox7-runtime-${{ runner.os }}-${{ hashFiles('win/tools/runtime-build.py', 'win/tools/build.py') }}-
+            blox7-runtime-${{ runner.os }}-
 
       - name: Build Android Runtime
         run: python win/tools/runtime-build.py
