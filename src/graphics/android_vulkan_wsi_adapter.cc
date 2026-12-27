@@ -122,10 +122,13 @@ AndroidVulkanResult AndroidVulkanWsiAdapter::CreateAndroidSurface(
 
   // Try resolving vkCreateWin32SurfaceKHR directly from the active ICD first
   // so custom backends (like libb7d3d11.so) never route into winevulkan thunks.
+    using PFN_GetInstanceProcAddr =
+      PFN_vkVoidFunction(VKAPI_CALL*)(VkInstance, const char*);
   using PFN_vkCreateWin32SurfaceKHR = VkResult(VKAPI_CALL*)(
       VkInstance, const void*, const VkAllocationCallbacks*, VkSurfaceKHR*);
   if (instance != VK_NULL_HANDLE) {
-    auto get_proc = host_wsi_->GetInstanceProcAddress();
+    auto get_proc = reinterpret_cast<PFN_GetInstanceProcAddr>(
+        host_wsi_->GetInstanceProcAddress());
     if (get_proc != nullptr) {
       auto fn = reinterpret_cast<PFN_vkCreateWin32SurfaceKHR>(
           get_proc(instance, "vkCreateWin32SurfaceKHR"));
