@@ -617,7 +617,7 @@ def build_blox7():
     check_blox7_imports(exe)
     print('built', exe, f'{os.path.getsize(exe) / 1048576:.1f} MB')
 
-        host_dll = os.path.join(release, 'b7d3d11_host.dll')
+            host_dll = os.path.join(release, 'b7d3d11_host.dll')
     subprocess.check_call([
         f'{MINGW}/bin/clang++.exe', '-std=c++20', '-O2', '-shared',
         '-fno-exceptions', '-fno-rtti', '-fno-threadsafe-statics',
