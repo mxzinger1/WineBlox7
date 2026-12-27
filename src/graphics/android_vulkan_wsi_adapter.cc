@@ -172,6 +172,25 @@ AndroidVulkanResult AndroidVulkanWsiAdapter::CreateAndroidSurface(
 void AndroidVulkanWsiAdapter::DestroySurface(
     VkInstance instance, VkSurfaceKHR surface,
     const VkAllocationCallbacks* allocator) const {
+  if (surface == VkSurfaceKHR{}) return;
+
+  using PFN_GetInstanceProcAddr =
+      PFN_vkVoidFunction(VKAPI_CALL*)(VkInstance, const char*);
+  using PFN_vkDestroySurfaceKHR = void(VKAPI_CALL*)(
+      VkInstance, VkSurfaceKHR, const VkAllocationCallbacks*);
+  if (instance != VK_NULL_HANDLE) {
+    auto icd_get_proc = reinterpret_cast<PFN_GetInstanceProcAddr>(
+        dlsym(RTLD_DEFAULT, "vk_icdGetInstanceProcAddr"));
+    if (icd_get_proc != nullptr) {
+      auto fn = reinterpret_cast<PFN_vkDestroySurfaceKHR>(
+          icd_get_proc(instance, "vkDestroySurfaceKHR"));
+      if (fn != nullptr) {
+        fn(instance, surface, allocator);
+        return;
+      }
+    }
+  }
+
   if (host_wsi_ != nullptr) {
     host_wsi_->DestroySurface(instance, surface, allocator);
   }
