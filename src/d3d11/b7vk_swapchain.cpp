@@ -1,100 +1,42 @@
 #include "d3d11/b7d3d11_internal.h"
-
-#if defined(_WIN32)
-#include <d3d11.h>
-#include <dxgi.h>
-#endif
+#include "win/d3d11/b7d3d11_host.h"
 
 namespace b7 {
 namespace {
 
 uint64_t g_next_sync = 0x50000ULL;
 void* g_last_hwnd = nullptr;
-void* g_active_swapchain = nullptr;
-void* g_active_rtv = nullptr;
+B7D3D11SwapchainHandle g_active_swapchain = nullptr;
+B7D3D11HostCallbacks g_host_callbacks{};
 
 void EnsureD3D11Swapchain(Swapchain* sc) {
-#if defined(_WIN32)
   if (!sc || sc->dxgi_swapchain) return;
-  auto& backend = GetD3D11Backend();
-  if (!backend.loaded) LoadNativeD3D11();
-  if (!backend.d3d11_dll) return;
 
-  HWND hwnd = static_cast<HWND>(sc->hwnd ? sc->hwnd : g_last_hwnd);
-  if (!hwnd) hwnd = GetActiveWindow();
-  if (!hwnd) hwnd = GetForegroundWindow();
-  if (!hwnd) {
-    std::fprintf(stderr, "[b7d3d11] EnsureD3D11Swapchain: no HWND bound yet\n");
-    std::fflush(stderr);
-    return;
-  }
-
-  using PFN_D3D11CreateDeviceAndSwapChain = HRESULT(WINAPI*)(
-      IDXGIAdapter*, D3D_DRIVER_TYPE, HMODULE, UINT, const D3D_FEATURE_LEVEL*,
-      UINT, UINT, const DXGI_SWAP_CHAIN_DESC*, IDXGISwapChain**, ID3D11Device**,
-      D3D_FEATURE_LEVEL*, ID3D11DeviceContext**);
-
-  auto fn = reinterpret_cast<PFN_D3D11CreateDeviceAndSwapChain>(
-      GetProcAddress(static_cast<HMODULE>(backend.d3d11_dll),
-                     "D3D11CreateDeviceAndSwapChain"));
-  if (!fn) {
+  if (!g_host_callbacks.create_swapchain) {
     std::fprintf(stderr,
-                 "[b7d3d11] Failed to resolve D3D11CreateDeviceAndSwapChain\n");
+                 "[b7d3d11] EnsureD3D11Swapchain: host callbacks not registered\n");
     std::fflush(stderr);
     return;
   }
 
-  DXGI_SWAP_CHAIN_DESC desc{};
-  desc.BufferCount = sc->image_count >= 2 ? sc->image_count : 2;
-  desc.BufferDesc.Width = sc->width;
-  desc.BufferDesc.Height = sc->height;
-  desc.BufferDesc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-  desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-  desc.OutputWindow = hwnd;
-  desc.SampleDesc.Count = 1;
-  desc.Windowed = TRUE;
-  desc.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
-
-  IDXGISwapChain* dxgi_sc = nullptr;
-  ID3D11Device* d3d_dev = nullptr;
-  ID3D11DeviceContext* d3d_ctx = nullptr;
-  D3D_FEATURE_LEVEL fl = D3D_FEATURE_LEVEL_11_0;
-
-  HRESULT hr = fn(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, &fl, 1,
-                  D3D11_SDK_VERSION, &desc, &dxgi_sc, &d3d_dev, nullptr,
-                  &d3d_ctx);
-  if (FAILED(hr) || !dxgi_sc || !d3d_dev || !d3d_ctx) {
+  void* hwnd = sc->hwnd ? sc->hwnd : g_last_hwnd;
+  B7D3D11SwapchainHandle handle = g_host_callbacks.create_swapchain(
+      hwnd, sc->width, sc->height, sc->image_count);
+  if (!handle) {
     std::fprintf(stderr,
-                 "[b7d3d11] D3D11CreateDeviceAndSwapChain failed: 0x%08lx\n",
-                 static_cast<unsigned long>(hr));
+                 "[b7d3d11] EnsureD3D11Swapchain: host create_swapchain failed\n");
     std::fflush(stderr);
     return;
   }
 
-  backend.d3d_device = d3d_dev;
-  backend.d3d_context = d3d_ctx;
   sc->hwnd = hwnd;
-  sc->dxgi_swapchain = dxgi_sc;
-  g_active_swapchain = dxgi_sc;
+  sc->dxgi_swapchain = handle;
+  g_active_swapchain = handle;
 
-  ID3D11Texture2D* back_buffer = nullptr;
-  if (SUCCEEDED(dxgi_sc->GetBuffer(0, __uuidof(ID3D11Texture2D),
-                                   reinterpret_cast<void**>(&back_buffer))) &&
-      back_buffer) {
-    ID3D11RenderTargetView* rtv = nullptr;
-    if (SUCCEEDED(d3d_dev->CreateRenderTargetView(back_buffer, nullptr, &rtv))) {
-      sc->rtv = rtv;
-      g_active_rtv = rtv;
-    }
-    back_buffer->Release();
-  }
-
-  std::fprintf(stderr, "[b7d3d11] D3D11CreateDeviceAndSwapChain -> OK (hwnd=%p)\n",
+  std::fprintf(stderr,
+               "[b7d3d11] Host D3D11 swapchain created -> OK (hwnd=%p)\n",
                hwnd);
   std::fflush(stderr);
-#else
-  (void)sc;
-#endif
 }
 
 VkResult B7_VKAPI b7_vkGetPhysicalDeviceSurfaceSupportKHR(
@@ -191,18 +133,16 @@ void B7_VKAPI b7_vkDestroySwapchainKHR(Device* /*dev*/, Swapchain* sc,
                                        const void* /*alloc*/) {
   std::fprintf(stderr, "[b7d3d11] vkDestroySwapchainKHR\n");
   std::fflush(stderr);
-#if defined(_WIN32)
   if (sc) {
-    if (sc->rtv) {
-      static_cast<ID3D11RenderTargetView*>(sc->rtv)->Release();
-      if (g_active_rtv == sc->rtv) g_active_rtv = nullptr;
+    if (sc->dxgi_swapchain && g_host_callbacks.destroy_swapchain) {
+      g_host_callbacks.destroy_swapchain(sc->dxgi_swapchain);
     }
-    if (sc->dxgi_swapchain) {
-      static_cast<IDXGISwapChain*>(sc->dxgi_swapchain)->Release();
-      if (g_active_swapchain == sc->dxgi_swapchain) g_active_swapchain = nullptr;
+    if (g_active_swapchain == sc->dxgi_swapchain) {
+      g_active_swapchain = nullptr;
     }
+    sc->dxgi_swapchain = nullptr;
+    sc->rtv = nullptr;
   }
-#endif
   delete sc;
 }
 
@@ -237,26 +177,17 @@ VkResult B7_VKAPI b7_vkQueuePresentKHR(Queue* /*q*/, const void* /*info*/) {
   static uint64_t frame_count = 0;
   ++frame_count;
 
-#if defined(_WIN32)
-  auto& backend = GetD3D11Backend();
-  auto* dxgi_sc = static_cast<IDXGISwapChain*>(g_active_swapchain);
-  auto* d3d_ctx = static_cast<ID3D11DeviceContext*>(backend.d3d_context);
-  auto* rtv = static_cast<ID3D11RenderTargetView*>(g_active_rtv);
-
-  if (dxgi_sc && d3d_ctx && rtv) {
-    // Solid dark-blue clear just to prove real present is alive.
-    const float clear_color[4] = {0.08f, 0.12f, 0.22f, 1.0f};
-    d3d_ctx->OMSetRenderTargets(1, &rtv, nullptr);
-    d3d_ctx->ClearRenderTargetView(rtv, clear_color);
-    dxgi_sc->Present(0, 0);
+  int real_present = 0;
+  if (g_active_swapchain && g_host_callbacks.present) {
+    const int32_t res = g_host_callbacks.present(g_active_swapchain, 0);
+    if (res == 1) real_present = 1;
   }
-#endif
 
   if (frame_count == 1 || frame_count % 60 == 0) {
     std::fprintf(stderr,
                  "[b7d3d11] vkQueuePresentKHR running (frame #%llu, real present=%d)\n",
                  static_cast<unsigned long long>(frame_count),
-                 g_active_swapchain ? 1 : 0);
+                 real_present);
     std::fflush(stderr);
   }
   return VK_SUCCESS;
@@ -334,3 +265,15 @@ PFN_vkVoidFunction ResolveSwapchainProc(const char* name) {
 }
 
 }  // namespace b7
+
+// Exported hook for the Windows bridge to register D3D11 host callbacks.
+B7_EXPORT void b7_SetD3D11HostCallbacks(const B7D3D11HostCallbacks* callbacks) {
+  if (!callbacks || callbacks->version != 1) {
+    b7::g_host_callbacks = B7D3D11HostCallbacks{};
+    return;
+  }
+  b7::g_host_callbacks = *callbacks;
+  std::fprintf(stderr, "[b7d3d11] Host D3D11 callbacks registered (v%u)\n",
+               callbacks->version);
+  std::fflush(stderr);
+}
