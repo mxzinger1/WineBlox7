@@ -46,8 +46,14 @@ B7_HOST_EXPORT B7D3D11SwapchainHandle B7_HOST_CALL B7D3D11Host_CreateSwapchain(
     return nullptr;
   }
 
-  auto create_fn = reinterpret_cast<PFN_D3D11CreateDeviceAndSwapChain>(
-      GetProcAddress(d3d11_dll, "D3D11CreateDeviceAndSwapChain"));
+using PFN_D3D11CreateDeviceAndSwapChain = HRESULT (WINAPI*)(
+    IDXGIAdapter*, D3D_DRIVER_TYPE, HMODULE, UINT,
+    const D3D_FEATURE_LEVEL*, UINT, UINT,
+    const DXGI_SWAP_CHAIN_DESC*, IDXGISwapChain**,
+    ID3D11Device**, D3D_FEATURE_LEVEL*, ID3D11DeviceContext**);
+auto create_fn = reinterpret_cast<PFN_D3D11CreateDeviceAndSwapChain>(
+    reinterpret_cast<void*>(GetProcAddress(d3d11_dll, "D3D11CreateDeviceAndSwapChain")));
+
   if (!create_fn) {
     std::fprintf(stderr,
                  "[b7d3d11-host] Failed to resolve D3D11CreateDeviceAndSwapChain\n");
