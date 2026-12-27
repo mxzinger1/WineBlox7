@@ -229,7 +229,7 @@ def port_headers():
         shutil.copyfile(f'{LLVM}/sysroot/usr/include/android/{h}', os.path.join(inc, h))
     ids = []
     for line in open(f'{AOSP}/core/libcutils/include/private/android_filesystem_config.h'):
-        m = re.match(r'#define AID_(\w+)\s+(\d+)', line)
+        m = re.match(r'#define AID_(\w+)\s+(\d+)\b', line)
         if m and not m.group(1).endswith(('_START', '_END')) and m.group(1) not in ('APP', 'USER'):
             ids.append((m.group(1).lower(), int(m.group(2))))
     with open(os.path.join(OUT, 'include', 'generated_android_ids.h'), 'w', newline='\n') as h:
@@ -614,6 +614,16 @@ def build_blox7():
     subprocess.check_call(cmd)
     check_blox7_imports(exe)
     print('built', exe, f'{os.path.getsize(exe) / 1048576:.1f} MB')
+
+    host_dll = os.path.join(release, 'b7d3d11_host.dll')
+    subprocess.check_call([
+        f'{MINGW}/bin/clang++.exe', '-std=c++20', '-O2', '-shared',
+        f'-I{os.path.dirname(WIN)}',
+        os.path.join(WIN, 'd3d11', 'b7d3d11_host.cpp'),
+        '-o', host_dll, '-static', '-ld3d11', '-ldxgi', '-lgdi32', '-luser32', *XP
+    ])
+    check_xp(READOBJ, XP_IMPORTS, host_dll)
+    print('built', host_dll)
 
 
 WIN7 = ['-Wl,--major-subsystem-version,6', '-Wl,--minor-subsystem-version,1', '-Wl,--major-os-version,6',
